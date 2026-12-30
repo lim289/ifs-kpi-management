@@ -78,3 +78,6 @@ export function initial(catalog,seed=true){
  }
  return s;
 }
+
+// CSV escapes quotes and guards spreadsheets from interpreting untrusted text as formulas.
+export function encodeCsv(rows){return '\uFEFF'+rows.map(row=>row.map(value=>{let t=String(value??'');if(/^(?:[\t\r\n]|\s*[=+\-@])/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"';}).join(',')).join('\r\n');}

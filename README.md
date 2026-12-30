@@ -1,4 +1,4 @@
-# KPI Management Platform — v0.5.1 (source demo)
+# KPI Management Platform — v0.6.0 (source demo)
 Bản mã nguồn minh họa hệ thống KPI theo năm. Worker ESM, Cloudflare D1, xác thực Owner qua Sites và các tài khoản tên đăng nhập qua hệ thống, phân quyền máy chủ. Không dùng localStorage làm cơ sở dữ liệu.
 ## Build & test
 Node.js 24+ (tests sử dụng SQLite tích hợp). `npm test` và `npm run build`. Build tạo dist/server/index.js; catalog là nội dung server-only, không có endpoint công khai. `web/catalog.private.json` trong bản xuất này chỉ chứa 77 KPI giả lập; thay bằng bộ KPI được phép dùng khi triển khai.
@@ -12,5 +12,9 @@ Xem docs/setup-drive.md. Kết nối offline OAuth scope drive.file; OAuth Clien
 Local D1-compatible SQLite tests: 77 KPI, deny unauthenticated/cross-unit/unauthorized writes, role locks, append-only audit, revision history, correct Drive account, OAuth encrypted credentials, mock resumable upload, committed file download authorization. Mock không chứng minh quyền Google thực tế. Xem [biên bản kiểm thử](docs/qa-2027.md) và [kế hoạch](docs/roadmap.md).
 ## Cần nghiệm thu
 - Migration 0001 chỉ bổ sung bảng; không seed lại cơ sở dữ liệu đã khởi tạo. Cấp tài khoản Viện/đơn vị, nghiệm thu đăng nhập bên ngoài sau khi chốt quyền truy cập. 
-- Google OAuth và kiểm tra kết nối/quota đã thực hiện; hai tệp mẫu đã nộp qua Drive thật và đọc lại khớp nội dung. Còn kiểm thử tệp lớn, tải xuống đĩa và đăng nhập bên ngoài allowlist.
+- Google OAuth và kiểm tra kết nối/quota đã thực hiện; hai tệp mẫu đã nộp qua Drive thật và đọc lại khớp nội dung. Tệp 19 MiB đã tải lên/đọc lại khớp. Còn kiểm thử tải báo cáo CSV xuống đĩa và đăng nhập bên ngoài allowlist.
 - Chốt cách tính KPI chưa định lượng và quy chế dữ liệu; backup DB/Drive, pagination báo cáo và audit, chính sách lưu giữ.
+
+## Đồng bộ online và sao lưu
+Dữ liệu trung tâm D1; HTML/CSS/JS gọi API Worker, không lưu kết quả trong localStorage. Khi tab hoạt động, tự kiểm tra phiên dữ liệu mỗi 30 giây và không ghi đè biểu mẫu đang nhập. Chặn nộp dựa trên kết quả cũ. Tên đăng nhập hỗ trợ @ và dấu chấm, không bắt buộc email.
+Owner tạo/kiểm tra/tải bản sao mã hóa trên Drive; phục hồi nguyên tử chỉ vào cơ sở dữ liệu trống, cùng khóa runtime và Owner. [Quy trình sao lưu và phục hồi](docs/backup-recovery.md). Tệp minh chứng gốc được giữ trên Drive; bản sao logic giữ tham chiếu, không sao chép nội dung nhị phân.

@@ -90,6 +90,7 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   if(u.origin==='https://openidconnect.googleapis.com')return json({email:signInEmail,email_verified:true});
   if(u.pathname==='/drive/v3/about')return json({user:{emailAddress:'drive@example.test'},storageQuota:{limit:'15000000000',usage:'10000000'}});
   if(u.pathname==='/drive/v3/files/generateIds')return json({ids:['drive-id-'+(++seq)]});
+  if(u.pathname==='/drive/v3/files'&&method==='GET'){return json({files:[...remote.values()].filter(f=>f.appProperties?.ifsBackup).map(({bytes,...metadata})=>metadata)});}
   if(u.pathname.startsWith('/drive/v3/files/')&&method==='GET'){
    const id=decodeURIComponent(u.pathname.split('/').at(-1)),f=remote.get(id);if(!f)return json({},404);
    if(u.searchParams.get('alt')==='media')return new Response(f.bytes,{status:200});
@@ -123,6 +124,53 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   const crossState=(await call('/api/state',bio)).data;assert(crossState.reports.some(r=>r.id===reportId&&r.values[0]===97));assert.equal(crossState.reports.find(r=>r.id===reportId).files.length,0);assert(!JSON.stringify(crossState).includes(id));
   assert.equal((await call('/api/state',cl)).data.reports.find(r=>r.id===reportId).files[0].id,id);
   assert.equal((await call('/api/state',owner)).data.drive.connected,true);
+  // Test maximum upload boundary and multiple files without touching production.
+  const largeId=crypto.randomUUID(),largeReport=crypto.randomUUID(),largeBytes=new Uint8Array(19*1024*1024).fill(123);
+  const uploadForm=(file,id=crypto.randomUUID(),rid=largeReport)=>{const f=new FormData();for(const [k,v] of Object.entries({id,reportId:rid,kpiId:ks.id,file}))f.append(k,v);return f;};
+  assert.equal((await call('/api/upload',cl,uploadForm(new File([new Uint8Array(21*1024*1024)],'oversize.bin')))).status,400);
+  assert.equal((await call('/api/upload',cl,uploadForm(new File([largeBytes],'large.bin'),largeId))).status,200);
+  assert.equal((await mut(cl,'report',{id:largeReport,kpiId:ks.id,values:[98],notes:'large test',date:'2027-01-21',fileIds:[largeId]})).status,200);
+  const largeResponse=await worker.fetch(request('/api/evidence/'+largeId,cl),env);
+  assert.deepEqual(new Uint8Array(await largeResponse.arrayBuffer()),largeBytes);
+  const multi=crypto.randomUUID(),fileIds=[];for(let i=0;i<10;i++){const id=crypto.randomUUID();fileIds.push(id);assert.equal((await call('/api/upload',cl,uploadForm(new File(['QA '+i],'fixture-'+i+'.txt'),id,multi))).status,200);}
+  assert.equal((await call('/api/upload',cl,uploadForm(new File(['over'],'eleven.txt'),crypto.randomUUID(),multi))).status,413);
+  assert.equal((await mut(cl,'report',{id:multi,kpiId:ks.id,values:[99],notes:'10 files',date:'2027-01-22',fileIds})).status,200);
+  // Real backend logic against a mocked Drive; restore into an independently empty database.
+  const qaPassword='Synthetic-Test-Password-234',qaUser='backup.test@ifs.example';
+  const qa=await mut(owner,'create-account',{username:qaUser,name:'Backup test',role:'unit',unitId:'CL',password:qaPassword});assert.equal(qa.status,200);
+  assert.equal((await call('/api/backup/create',dev,{})).status,403);
+  assert.equal((await call('/api/backup/list',cl)).status,403);
+  const created=await call('/api/backup/create',owner,{});assert.equal(created.status,200,JSON.stringify(created.data));assert.equal(created.data.verified,true);assert.equal(created.data.summary.official2027,catalog.kpis.filter(k=>k.year===2027&&k.sourceRow!==null).length);
+  const backupId=created.data.id,backup=remote.get(backupId);assert(backup?.bytes);
+  assert.equal((await call('/api/backup/list',owner)).data.files[0].id,backupId);
+  assert.equal((await call('/api/backup/verify',owner,{id:backupId})).data.verified,true);
+  assert.equal((await call('/api/backup/verify',dev,{id:backupId})).status,403);
+  const downloaded=await worker.fetch(request('/api/backup/download/'+backupId,owner),env);assert.equal(downloaded.status,200);const encrypted=await downloaded.text();
+  assert(!encrypted.includes(qaPassword)&&!encrypted.includes(qaUser)&&!encrypted.includes('mock-refresh-value')&&JSON.parse(encrypted).format==='IFS-KPI-ENCRYPTED-1');
+  const makeRestore=(data,confirm='KHOI PHUC CO SO DU LIEU TRONG')=>{const f=new FormData();f.append('backup',new File([data],'test.ifsbak'));f.append('confirm',confirm);return f;};
+  assert.equal((await call('/api/backup/restore',owner,makeRestore(encrypted))).status,409);
+  const recovery={...env,DB:new D1};
+  const restore=async(user,data,confirmation)=>worker.fetch(request('/api/backup/restore',user,makeRestore(data,confirmation)),recovery);
+  assert.equal((await restore(dev,encrypted)).status,403);
+  assert.equal((await restore(owner,encrypted,'wrong')).status,400);
+  const tampered=JSON.parse(encrypted);tampered.encrypted=tampered.encrypted.replace(/\.([A-Za-z0-9_-])/,(_,c)=>'.'+(c==='A'?'B':'A'));
+  assert.equal((await restore(owner,JSON.stringify(tampered))).status,400);
+  assert.equal(recovery.DB.raw.prepare('SELECT count(*) AS n FROM kpis').get().n,0);
+  const restored=await restore(owner,encrypted);assert.equal(restored.status,200,await restored.clone().text());assert.equal((await restored.json()).summary.official2027,catalog.kpis.filter(k=>k.year===2027&&k.sourceRow!==null).length);
+  for(const table of ['units','years','accounts','kpis','local_credentials','reports','evidence','reviews','drive_config','drive_folders']){
+    assert.deepEqual(recovery.DB.raw.prepare('SELECT * FROM '+table+' ORDER BY rowid').all(),env.DB.raw.prepare('SELECT * FROM '+table+' ORDER BY rowid').all(),table);
+  }
+  assert.equal(recovery.DB.raw.prepare('SELECT count(*) AS n FROM local_sessions').get().n,0);
+  const recoveryLogin=await worker.fetch(request('/api/login',null,{username:qaUser,password:qaPassword}),recovery);assert.equal(recoveryLogin.status,200);
+  const recoveryCookie=recoveryLogin.headers.get('Set-Cookie').split(';')[0];
+  const recoveredState=await worker.fetch(request('/api/state',null,undefined,{headers:{Cookie:recoveryCookie}}),recovery);assert.equal(recoveredState.status,200);
+  assert.equal((await recoveredState.json()).kpis.length,154);
+  const recoveredFile=await worker.fetch(request('/api/evidence/'+id,cl),recovery);assert.equal(await recoveredFile.text(),'SYNTHETIC TEST BYTES');
+  assert.equal((await restore(owner,encrypted)).status,409);
+  // Remote metadata hash detects tampering before decryption.
+  const original=backup.bytes;backup.bytes=new TextEncoder().encode(encrypted.replace(/.$/,' ')).buffer;
+  assert.equal((await call('/api/backup/verify',owner,{id:backupId})).status,409);backup.bytes=original;
+
  }finally{globalThis.fetch=saved;}
 });
 
@@ -187,4 +235,25 @@ test('creator chooses or resets a password; no plaintext, old sessions revoked, 
  assert(!JSON.stringify((await call('/api/state',owner)).data).includes(second));
  const protectedAccount=(await call('/api/state',owner)).data.accounts.find(a=>a.role==='owner');
  assert.equal((await mut(dev,'reset-password',{id:protectedAccount.id,password:second})).status,403);
+});
+
+test('username dot and @; cross-client shared revision and stale report guard',async()=>{
+ const created=await mut(owner,'create-account',{username:'QA.Sync@IFS.Example',name:'QA shared',role:'unit',unitId:'CL',password:'QA-sync-Password-123'});
+ assert.equal(created.status,200);assert.equal(created.data.credential.username,'qa.sync@ifs.example');
+ assert.equal((await mut(owner,'create-account',{username:'bad@@ifs',name:'bad',role:'unit',unitId:'CL'})).status,400);
+ assert.equal((await mut(owner,'create-account',{username:'QA.SYNC@IFS.EXAMPLE',name:'duplicate',role:'unit',unitId:'CL'})).status,409);
+ const logged=await worker.fetch(request('/api/login',null,{username:'QA.Sync@IFS.Example',password:'QA-sync-Password-123'}),env);assert.equal(logged.status,200);
+ const opts={headers:{Cookie:logged.headers.get('Set-Cookie').split(';')[0],'CF-Connecting-IP':'192.0.2.1'}};
+ const initial=(await call('/api/state',null,undefined,opts)).data, k=initial.kpis.find(k=>k.year===2027&&k.unitId==='CL');
+ const last=initial.reports.filter(r=>r.kpiId===k.id).at(-1)?.id??null;
+ const updated={id:crypto.randomUUID(),kpiId:k.id,values:[99],notes:'second client',date:'2027-01-23',fileIds:[],lastReportId:last};
+ assert.equal((await mut(inst,'report',updated)).status,200);
+ const rev=(await call('/api/revision',null,undefined,opts)).data.revision;assert(rev>initial.rev);
+ assert.equal((await call('/api/revision',null)).status,401);
+ const stale={...updated,id:crypto.randomUUID(),values:[90]};
+ assert.equal((await call('/api/mutate',null,{action:'report',...stale},opts)).status,409);
+ const latestState=(await call('/api/state',null,undefined,opts)).data;
+ assert.equal(latestState.reports.filter(r=>r.kpiId===k.id).at(-1).id,updated.id);
+ assert.equal((await call('/api/mutate',null,{action:'report',...stale,lastReportId:updated.id},opts)).status,200);
+ const other=(await call('/api/state',inst)).data;assert.equal(other.reports.filter(r=>r.kpiId===k.id).at(-1).id,stale.id);
 });

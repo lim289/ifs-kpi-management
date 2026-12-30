@@ -29,3 +29,9 @@ Public repository chỉ lưu mã nguồn, migration, test, tài liệu, demo cat
 - Đăng nhập Dev/Viện/đơn vị live, kiểm tra hiển thị chức năng theo vai trò; chặn cập nhật chéo, đổi/reset mật khẩu, khóa tài khoản QA: đạt.
 - KPI test đã lưu trữ. 77 chỉ tiêu chính thức được giữ nguyên.
 - Cổng truy cập hosting vẫn riêng tư. Cần Owner duyệt phương án cho các đơn vị truy cập thực tế, thử mọi vai trò ngoài allowlist, backup/restore và tệp lớn; không mở ra ngoài lúc nghiệm thu.
+
+## Cập nhật v0.6.0
+- Hoàn tất tên đăng nhập @ và dấu chấm; tự đồng bộ 30 giây và cảnh báo kết quả cũ.
+- Đã kiểm thử khôi phục DB độc lập; 2 bản sao mã hóa thật đã lưu Drive và kiểm chứng.
+- Tệp gần giới hạn 19 MiB nộp/đọc lại đạt, 21 MiB bị từ chối. Kiểm thử hai vai trò chia sẻ dữ liệu QA trên Site.
+- 77 KPI chính thức giữ nguyên; không cấp tài khoản chính thức. Cần chốt phương án mở quyền cổng hosting cho các đơn vị, kiểm tra tải CSV xuống đĩa ngoài kết nối hiện tại, phương án sao lưu độc lập tệp gốc/lịch sao lưu nếu cần.

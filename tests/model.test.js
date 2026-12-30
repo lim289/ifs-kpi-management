@@ -8,3 +8,8 @@ test('compound targets require every condition',()=>{const s=M.initial(c,false),
 test('clone year without reports',()=>{const s=M.initial(c,true),a=s.accounts[0];M.cloneYear(s,a,2027,2028);assert.equal(s.kpis.filter(k=>k.year===2028).length,77);assert(s.reports.every(r=>r.kpiId.startsWith('2027-')));assert.throws(()=>M.cloneYear(s,s.accounts[2],2027,2029));});
 
 test('review roles and year lock',()=>{const s=M.initial(c,false),k=s.kpis[0];for(const role of ['owner','dev','institute','unit']){const a=s.accounts.find(a=>a.role===role);assert.equal(M.canReview(a,k,s),role!=='unit');}s.years[k.year].locked=true;assert(!M.canReview(s.accounts.find(a=>a.role==='dev'),k,s));});
+
+test('CSV UTF-8 BOM, quoted commas and quotes, newline and formula-injection guards',()=>{
+ const csv=M.encodeCsv([['Mã KPI','Tên'],['CL-01','Việt Nam, "IFS"'],['CL-02','=1+1'],['CL-03','  @SUM(1)'],['CL-04','line\nnew']]);
+ assert(csv.startsWith('\uFEFF'));assert(csv.includes('"Việt Nam, ""IFS"""'));assert(csv.includes(`"'=1+1"`));assert(csv.includes(`"'  @SUM(1)"`));assert(csv.includes('"line\nnew"'));assert(csv.includes('\r\n'));
+});

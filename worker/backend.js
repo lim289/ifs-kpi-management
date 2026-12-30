@@ -120,6 +120,7 @@ async function mutate(env,a,d){
  if(action==='report'){
   const k=await writableKpi(env,d.kpiId,a,'reporter');assert(validUUID(d.id),400,'Mã lần nộp không hợp lệ');
   const existing=await first(env,'SELECT id,kpi_id,actor_id FROM reports WHERE id=?',d.id);if(existing){assert(existing.actor_id===a.id&&existing.kpi_id===k.id,409,'Mã lần nộp không hợp lệ');return {id:d.id,duplicate:true};}
+  if(Object.hasOwn(d,'lastReportId')){const latest=await first(env,'SELECT id FROM reports WHERE kpi_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1',k.id);assert((latest?.id??null)===d.lastReportId,409,'KPI đã có kết quả mới từ tài khoản khác. Hãy tải lại và đối chiếu trước khi nộp.');}
   const metrics=dbparse(k.metrics);valuesCheck(metrics,d.values);dateCheck(d.date,k.year);
   const notes=clean(d.notes,12000);const ids=d.fileIds||[];assert(Array.isArray(ids)&&ids.length<=MAX_FILES&&new Set(ids).size===ids.length&&ids.every(validUUID),400,'Danh sách minh chứng không hợp lệ');
   const fs=await rows(env,"SELECT * FROM evidence WHERE report_id=? AND actor_id=? AND kpi_id=? AND state='uploaded'",d.id,a.id,k.id);
@@ -142,7 +143,7 @@ async function mutate(env,a,d){
    const uid=role==='unit'?d.unitId:null;assert(role!=='unit'||!!await first(env,'SELECT id FROM units WHERE id=?',uid),400,'Đơn vị không hợp lệ.');
    const id=uuid();
    if(d.username!==undefined){
-    const username=normalizeUsername(d.username);assert(validUsername(username),400,'Tên đăng nhập gồm 3–40 ký tự a-z, 0-9, dấu chấm, gạch dưới hoặc gạch ngang.');
+    const username=normalizeUsername(d.username);assert(validUsername(username),400,'Tên đăng nhập gồm 3–100 ký tự a-z, 0-9, dấu @, chấm, gạch dưới hoặc gạch ngang.');
     const password=choosePassword(d.password),mac=await passwordHash(env,username,password);
     st=[sql(env,"INSERT INTO accounts(id,email,principal,role,unit_id,name,active,created_at,auth_kind) VALUES(?,?,?,?,?,?,1,?,'local')",id,'local-'+id+'@accounts.invalid','local:'+id,role,uid,name,iso()),sql(env,'INSERT INTO local_credentials(account_id,username,password_mac,created_at,changed_at) VALUES(?,?,?,?,?)',id,username,mac,iso(),iso())];
     credential={username,password};label='Cấp tài khoản';detail={username,role,unitId:uid};
@@ -182,8 +183,8 @@ function b64(bytes){let s='';for(const x of bytes)s+=String.fromCharCode(x);retu
 function unb64(s){return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));}
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const sha=async x=>b64(new Uint8Array(await crypto.subtle.digest('SHA-256',typeof x==='string'?enc.encode(x):x)));
-const normalizeUsername=v=>clean(v,100).toLowerCase();
-const validUsername=v=>/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(v);
+const normalizeUsername=v=>typeof v==='string'?v.trim().toLowerCase():'';
+const validUsername=v=>typeof v==='string'&&v.length>=3&&v.length<=100&&/^[a-z0-9][a-z0-9_.-]*(?:@[a-z0-9][a-z0-9_.-]*)?$/.test(v);
 const SESSION_AGE=43200;
 const sessionCookie=(token,maxAge=SESSION_AGE)=>'ifs_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+maxAge;
 function cookieToken(req){const m=(req.headers.get('Cookie')||'').match(/(?:^|;\s*)ifs_session=([^;]*)/);return m?m[1]:null;}
@@ -356,6 +357,120 @@ async function downloadEvidence(env,a,id){
  const r=await driveFetch(token,'/files/'+driveID(e.drive_id)+'?alt=media');
  return new Response(r.body,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(e.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'Content-Length':String(e.size)}});
 }
+// Encrypted logical backup: no session tokens, temporary OAuth states or throttle counters.
+// All identifiers are static; snapshots never supply SQL identifiers or statements.
+const BACKUP_TABLES={
+ units:['id','data'],years:['year','locked'],
+ accounts:['id','email','principal','role','unit_id','name','active','created_at','auth_kind'],
+ kpis:['id','unit_id','year','code','no','title','metrics','active','source_row'],
+ local_credentials:['account_id','username','password_mac','created_at','changed_at'],
+ reports:['id','kpi_id','actor_id','actor_label','metrics','vals','notes','report_date','created_at'],
+ evidence:['id','report_id','kpi_id','actor_id','name','size','mime','sha256','drive_id','state','created_at'],
+ reviews:['id','kpi_id','actor_id','actor_label','type','message','status','created_at','resolved_at','resolved_by'],
+ audit:['id','actor_id','actor_label','action','detail','created_at'],
+ drive_config:['id','client_id','client_secret_enc','refresh_enc','google_email','root_id','connected_at'],
+ drive_folders:['path_key','drive_id']
+};
+const BACKUP_FORMAT='IFS-KPI-ENCRYPTED-1', BACKUP_MAX=4*1024*1024, BACKUP_FILE_MAX=6*1024*1024;
+const BACKUP_CONFIRM='KHOI PHUC CO SO DU LIEU TRONG';
+function backupOwner(a){assert(a?.role==='owner'&&a.auth_kind==='site',403,'Chỉ Owner được sao lưu hoặc kiểm tra bản sao.');}
+function snapSummary(s){
+ const t=s.tables;return {createdAt:s.createdAt,revision:s.revision,kpis:t.kpis.length,official2027:t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length,active2027:t.kpis.filter(k=>k.year===2027&&k.active===1).length,accounts:t.accounts.length,reports:t.reports.length,evidence:t.evidence.filter(e=>e.state==='committed').length,reviews:t.reviews.length,audit:t.audit.length,years:t.years.length};
+}
+function checkSnapshot(s,catalog,env,who){
+ assert(s?.format===1&&typeof s.createdAt==='string'&&Number.isSafeInteger(s.revision)&&s.revision>0&&s.tables&&Object.keys(s.tables).length===Object.keys(BACKUP_TABLES).length,400,'Bản sao không đúng định dạng.');
+ for(const [table,columns] of Object.entries(BACKUP_TABLES)){
+  const list=s.tables[table];assert(Array.isArray(list),400,'Thiếu bảng dữ liệu trong bản sao.');
+  const unique=new Set();for(const r of list){
+   assert(r&&Object.keys(r).length===columns.length&&columns.every(c=>Object.hasOwn(r,c)&&(r[c]===null||typeof r[c]==='string'||typeof r[c]==='number'&&Number.isFinite(r[c]))),400,'Bản sao có hàng dữ liệu không hợp lệ.');
+   assert(!unique.has(r[columns[0]])&&r[columns[0]]!==null,400,'Bản sao có mã trùng.');unique.add(r[columns[0]]);
+  }
+ }
+ const t=s.tables,owner=t.accounts.filter(a=>a.role==='owner');
+ assert(owner.length===1&&owner[0].email===ownerEmail(env)&&owner[0].principal===who.principal&&owner[0].active===1&&owner[0].auth_kind==='site',403,'Bản sao không thuộc Owner của hệ thống này.');
+ const ids=(table,key='id')=>new Set(t[table].map(r=>r[key]));
+ const units=ids('units'),years=ids('years','year'),accounts=ids('accounts'),kpis=ids('kpis'),reports=ids('reports');
+ const km=new Map(t.kpis.map(r=>[r.id,r])),rm=new Map(t.reports.map(r=>[r.id,r])),am=new Map(t.accounts.map(r=>[r.id,r]));
+ assert(catalog.kpis.every(c=>{const k=km.get(c.id);return k&&k.year===c.year&&k.unit_id===c.unitId&&k.code===c.code&&k.source_row===c.sourceRow;}),409,'Bản sao thiếu KPI nguồn chính thức. Không khôi phục.');
+ assert(t.kpis.every(k=>units.has(k.unit_id)&&years.has(k.year))&&t.accounts.every(a=>a.unit_id===null||units.has(a.unit_id))&&t.local_credentials.every(c=>am.get(c.account_id)?.auth_kind==='local'&&typeof c.username==='string')&&t.reports.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id))&&t.reviews.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id)&&(r.resolved_by===null||accounts.has(r.resolved_by)))&&t.evidence.every(e=>kpis.has(e.kpi_id)&&accounts.has(e.actor_id)&&(e.state!=='committed'||(reports.has(e.report_id)&&rm.get(e.report_id)?.kpi_id===e.kpi_id&&rm.get(e.report_id)?.actor_id===e.actor_id))),400,'Bản sao có liên kết dữ liệu không hợp lệ.');
+ return snapSummary(s);
+}
+async function captureSnapshot(env,catalog,a){
+ const entries=Object.entries(BACKUP_TABLES);
+ const q=await env.DB.batch([sql(env,'SELECT rev,initialized FROM app_meta WHERE id=1'),...entries.map(([t,cols])=>sql(env,'SELECT '+cols.join(',')+' FROM '+t+' ORDER BY rowid'))]);
+ assert(q[0].results[0]?.initialized===1,409,'Hệ thống chưa được khởi tạo.');
+ const snapshot={format:1,createdAt:iso(),revision:q[0].results[0].rev,tables:Object.fromEntries(entries.map(([t],i)=>[t,q[i+1].results]))};
+ checkSnapshot(snapshot,catalog,env,a);return snapshot;
+}
+async function encodeBackup(env,snapshot){
+ const payload=JSON.stringify(snapshot);assert(enc.encode(payload).byteLength<=BACKUP_MAX,413,'Bản sao dữ liệu vượt 4 MB; cần phương án sao lưu phân lô.');
+ return JSON.stringify({format:BACKUP_FORMAT,encrypted:await encrypt(env,payload)});
+}
+async function decodeBackup(env,catalog,a,text){
+ assert(typeof text==='string'&&text.length<=BACKUP_FILE_MAX,413,'Bản sao vượt giới hạn.');
+ let wrapper,snapshot;try{wrapper=JSON.parse(text);}catch{fail(400,'Tệp sao lưu không hợp lệ.');}
+ assert(wrapper?.format===BACKUP_FORMAT&&typeof wrapper.encrypted==='string',400,'Tệp sao lưu không đúng định dạng.');
+ try{snapshot=JSON.parse(await decrypt(env,wrapper.encrypted));}catch{fail(400,'Không giải mã được bản sao: sai khóa hoặc tệp bị thay đổi.');}
+ const summary=checkSnapshot(snapshot,catalog,env,a);return {snapshot,summary};
+}
+async function backupContext(env,a){
+ backupOwner(a);const c=await config(env),token=await accessToken(env,c);
+ const root=await ensureFolder(env,token,'root','IFS - KPI');assert(root===c.root_id,409,'Thư mục gốc không khớp.');
+ const folder=await ensureFolder(env,token,'backup-private','Sao lưu dữ liệu (mã hóa)',root);
+ return {token,folder};
+}
+async function readBackupFile(env,ctx,id){
+ assert(validId(id),400,'Mã bản sao không hợp lệ.');
+ const info=await driveInfo(ctx.token,id);
+ assert(info&&!info.trashed&&info.parents?.includes(ctx.folder)&&info.appProperties?.ifsBackup===BACKUP_FORMAT&&Number(info.size)>0&&Number(info.size)<=BACKUP_FILE_MAX,404,'Không tìm thấy bản sao hoặc tệp không hợp lệ.');
+ const response=await driveFetch(ctx.token,'/files/'+driveID(id)+'?alt=media');
+ const blob=await response.blob();assert(blob.size===Number(info.size)&&blob.size<=BACKUP_FILE_MAX,409,'Kích thước bản sao không khớp.');
+ const text=await blob.text();assert(await sha(text)===info.appProperties.sha256,409,'Mã kiểm tra bản sao không khớp.');
+ return {text,info};
+}
+async function createBackup(env,catalog,a){
+ const ctx=await backupContext(env,a),snapshot=await captureSnapshot(env,catalog,a),text=await encodeBackup(env,snapshot);
+ const id=await generateDriveId(ctx.token),name='IFS-KPI-'+snapshot.createdAt.replace(/[:.]/g,'-')+'-r'+snapshot.revision+'.ifsbak',hash=await sha(text),blob=new Blob([text],{type:'application/octet-stream'});
+ const metadata={id,name,parents:[ctx.folder],appProperties:{ifsBackup:BACKUP_FORMAT,sha256:hash}};
+ const start=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType,parents,trashed,appProperties',{method:'POST',headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':'application/octet-stream','X-Upload-Content-Length':String(blob.size)},body:JSON.stringify(metadata)});
+ assert(start.ok,502,'Không tạo được phiên tải bản sao Drive.');const location=start.headers.get('Location');
+ assert(location&&new URL(location).origin==='https://www.googleapis.com',502,'Google không trả về phiên tải tệp hợp lệ.');
+ const sent=await fetch(location,{method:'PUT',headers:{'Content-Type':'application/octet-stream','Content-Length':String(blob.size)},body:blob});
+ assert(sent.ok,502,'Chưa lưu được bản sao trên Drive.');
+ // Read the stored bytes back, check SHA-256, decrypt and validate before declaring success.
+ const stored=await readBackupFile(env,ctx,id),{summary}=await decodeBackup(env,catalog,a,stored.text);
+ await env.DB.batch([sql(env,'UPDATE app_meta SET rev=rev+1 WHERE id=1'),auditStmt(env,a,'Tạo bản sao lưu mã hóa',{name,revision:summary.revision,verified:true})]);
+ return {id,name,size:blob.size,verified:true,summary};
+}
+async function listBackups(env,a){
+ const ctx=await backupContext(env,a),q="'"+ctx.folder.replace(/'/g,"\\'")+"' in parents and trashed = false and appProperties has { key='ifsBackup' and value='"+BACKUP_FORMAT+"' }";
+ const params=new URLSearchParams({q,fields:'files(id,name,size,createdTime),nextPageToken',pageSize:'50',orderBy:'createdTime desc'});
+ const d=await (await driveFetch(ctx.token,'/files?'+params)).json();
+ return {files:(d.files||[]).map(f=>({id:f.id,name:f.name,size:Number(f.size),createdAt:f.createdTime}))};
+}
+async function restoreEmpty(req,env,catalog,who){
+ assert(who&&who.email===ownerEmail(env),403,'Chỉ Owner được khôi phục.');
+ const meta=await getMeta(env);assert(!meta.initialized&&meta.rev===0,409,'Cơ sở dữ liệu đang hoạt động. Không cho ghi đè.');
+ const length=Number(req.headers.get('Content-Length')||0);assert(length<=BACKUP_FILE_MAX+100000,413,'Tệp sao lưu quá lớn.');
+ const form=await req.formData(),file=form.get('backup');
+ assert(form.get('confirm')===BACKUP_CONFIRM&&file instanceof File&&file.size>0&&file.size<=BACKUP_FILE_MAX,400,'Cần tệp sao lưu và xác nhận chính xác.');
+ const {snapshot,summary}=await decodeBackup(env,catalog,who,await file.text());
+ const entries=Object.entries(BACKUP_TABLES), counts=await env.DB.batch(entries.map(([table])=>sql(env,'SELECT count(*) AS n FROM '+table)));
+ assert(counts.every(x=>x.results[0]?.n===0),409,'Cơ sở dữ liệu không trống. Không khôi phục ghi đè.');
+ const st=[sql(env,'INSERT INTO app_meta(id,rev,initialized) VALUES(1,?,1) ON CONFLICT(id) DO UPDATE SET rev=CASE WHEN app_meta.initialized=0 AND app_meta.rev=0 THEN excluded.rev ELSE NULL END,initialized=1',snapshot.revision+1)];
+ for(const [table,cols] of entries){
+  const data=snapshot.tables[table],chunk=Math.floor(90/cols.length);
+  for(let i=0;i<data.length;i+=chunk){
+   const batch=data.slice(i,i+chunk);st.push(sql(env,'INSERT INTO '+table+'('+cols.join(',')+') VALUES '+batch.map(()=> '('+cols.map(()=>'?').join(',')+')').join(','),...batch.flatMap(row=>cols.map(c=>row[c]))));
+  }
+ }
+ assert(st.length<=45,413,'Bản sao quá lớn để khôi phục nguyên tử trên hạ tầng hiện tại. Liên hệ quản trị kỹ thuật.');
+ const owner=snapshot.tables.accounts.find(a=>a.role==='owner');
+ st.push(auditStmt(env,owner,'Khôi phục từ bản sao mã hóa',{revision:snapshot.revision,createdAt:snapshot.createdAt}));
+ // Any uniqueness/foreign-key error rolls back the entire transaction, including initialization.
+ await env.DB.batch(st);return {restored:true,summary};
+}
+
 async function api(req,env,catalog){
  const u=new URL(req.url),path=u.pathname;
  assert(env.DB,503,'Cơ sở dữ liệu chưa sẵn sàng.');
@@ -373,11 +488,18 @@ async function api(req,env,catalog){
   const a=await first(env,"SELECT * FROM accounts WHERE email=? AND active=1 AND auth_kind='site'",who.email);
   return json({initialized:true,canActivate:!!a&&!a.principal,authorized:!!a&&a.principal===who.principal&&(a.role!=='owner'||who.email===ownerEmail(env)),email:who.email,authKind:'site',localLogin:true});
  }
+ if(path==='/api/backup/restore'&&req.method==='POST')return json(await restoreEmpty(req,env,catalog,who));
  if(path==='/api/init'&&req.method==='POST'){assert(who,401,'Cần đăng nhập Owner.');await init(env,who,catalog);return json({ok:true});}
  if(path==='/api/activate'&&req.method==='POST'){assert(who,401,'Cần đăng nhập email đã cấp.');await activate(env,who);return json({ok:true});}
  assert(local||who,401,'Cần đăng nhập bằng tài khoản được cấp quyền.');
  const a=local||await getActor(env,who);
  if(path==='/api/state'&&req.method==='GET')return json(await state(env,a));
+ if(path==='/api/revision'&&req.method==='GET')return json({revision:(await getMeta(env)).rev});
+ if(path==='/api/backup/create'&&req.method==='POST')return json(await createBackup(env,catalog,a));
+ if(path==='/api/backup/list'&&req.method==='GET')return json(await listBackups(env,a));
+ if(path==='/api/backup/verify'&&req.method==='POST'){const d=await input(req),ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,d.id),{summary}=await decodeBackup(env,catalog,a,f.text);return json({verified:true,name:f.info.name,summary});}
+ if(path.startsWith('/api/backup/download/')&&req.method==='GET'){const ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,path.slice('/api/backup/download/'.length));await decodeBackup(env,catalog,a,f.text);return new Response(f.text,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.info.name)}});}
+
  if(path==='/api/mutate'&&req.method==='POST')return json(await mutate(env,a,await input(req)));
  if(path==='/api/upload'&&req.method==='POST')return json(await upload(req,env,a));
  if(path.startsWith('/api/evidence/')&&req.method==='GET')return downloadEvidence(env,a,path.slice('/api/evidence/'.length));

@@ -1,3 +1,10 @@
+# v0.6.0 — 2026-12-30
+- Tên đăng nhập 3–100 ký tự có @ và dấu chấm, không yêu cầu email.
+- Đồng bộ online định kỳ, bảo toàn biểu mẫu, chặn báo cáo dựa trên kết quả đã cũ.
+- Sao lưu logic mã hóa trên Drive, đọc lại kiểm tra, phục hồi nguyên tử chỉ vào cơ sở dữ liệu trống.
+- Live: hai bản sao đã xác minh, tải lên/đọc lại tệp 19 MiB khớp từng byte, từ chối 21 MiB, tài khoản đơn vị nộp 3/4 và Owner thấy 75%.
+- 14/14 kiểm thử tự động đạt; QA lưu trữ/khóa, 77 KPI chính thức giữ nguyên. Không thay đổi audience hoặc cấp tài khoản chính thức.
+
 # v0.5.1 — 2026-12-30
 - Owner/Dev tự chọn hoặc sinh mật khẩu khi tạo và đặt lại tài khoản; mật khẩu mới dùng PBKDF2 có salt và khóa bí mật. Thu hồi phiên cũ, bảo vệ quyền Owner.
 - Chuyển tài khoản để nghiệm thu; xác nhận lưu trữ/khôi phục trong ứng dụng.
