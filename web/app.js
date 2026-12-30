@@ -10,8 +10,9 @@ const catalog={source:'Bộ KPI chính thức năm 2027'};
 async function api(path,body,method=body===undefined?'GET':'POST'){
  const opts={method,credentials:'same-origin',cache:'no-store'};
  if(method==='POST'){if(body instanceof FormData)opts.body=body;else{opts.headers={'Content-Type':'application/json'};opts.body=JSON.stringify(body||{});}}
+ if(actor&&path!=='login'&&path!=='logout'&&path!=='session'&&path!=='revision'){opts.headers={...opts.headers,'X-IFS-Actor':actor.id};}
  const r=await fetch('/api/'+path,opts);let d;try{d=await r.json();}catch{throw Error('Không kết nối được máy chủ. Kiểm tra phiên đăng nhập.');}
- if(!r.ok||d.error)throw Error(d.error||'Yêu cầu thất bại');return d;
+ if(!r.ok||d.error){const e=Error(d.error||'Yêu cầu thất bại');e.status=r.status;throw e;}return d;
 }
 async function loadState(){s=await api('state');actor=s.actor;remoteRevision=s.rev;lastSync=new Date().toLocaleTimeString('vi-VN');if(!s.years[year])year=Number(Object.keys(s.years).sort().at(-1));}
 const mutate=(action,payload={})=>api('mutate',{action,...payload});
@@ -23,14 +24,15 @@ async function syncState(force=false){
  syncBusy=true;
  try{
   const revision=await api('revision');lastSync=new Date().toLocaleTimeString('vi-VN');remoteRevision=revision.revision;
+  if(revision.actorId!==actorId){clearSessionView();await start();return;}
   if(revision.revision!==previous.rev||force){
    if(selected||modal||interactionBusy>(force?1:0)||(!force&&document.activeElement?.matches('input,textarea,select'))){syncDisplay();if(force)toast('Hãy đóng biểu mẫu trước khi làm mới để không mất nội dung.');return;}
    const updated=await api('state');
    if(s!==previous||actor?.id!==actorId||selected||modal||interactionBusy>(force?1:0)||(!force&&document.activeElement?.matches('input,textarea,select')))return;
-   s=updated;actor=s.actor;if(!s.years[year])year=Number(Object.keys(s.years).sort().at(-1));remoteRevision=s.rev;render();
+   if(updated.actor.id!==actorId){clearSessionView();await start();return;}s=updated;actor=s.actor;if(!s.years[year])year=Number(Object.keys(s.years).sort().at(-1));remoteRevision=s.rev;render();
   }
   syncDisplay();
- }catch(e){const el=$('#sync-label');if(el)el.textContent='Chưa đồng bộ · kiểm tra kết nối hoặc đăng nhập lại';if(force)toast(e.message);}
+ }catch(e){if(e.status===401||e.status===403){clearSessionView();await start();return;}const el=$('#sync-label');if(el)el.textContent='Chưa đồng bộ · kiểm tra kết nối hoặc đăng nhập lại';if(force)toast(e.message);}
  finally{syncBusy=false;}
 }
 setInterval(()=>syncState(),30000);window.addEventListener('focus',()=>syncState());
@@ -41,6 +43,7 @@ const loginForm='<form id="login-form" style="margin-top:20px"><div class="form-
 function gate(title,description,button=''){
  app.innerHTML='<div class="login-screen"><div class="login-panel"><div class="unit-icon" style="margin-bottom:18px">'+icon('leaf')+'</div><h1>IFS KPI</h1><h2>'+esc(title)+'</h2><p class="inline-note">'+esc(description)+'</p>'+button+'<div style="margin-top:20px"><a href="/signin-with-chatgpt?return_to=/" target="_top">Đăng nhập quản trị bằng ChatGPT</a> · <a href="/signout-with-chatgpt?return_to=/" target="_top">Đăng xuất</a></div></div></div>';
 }
+function clearSessionView(){s=null;actor=null;selected=null;modal=null;page='dashboard';overlay.innerHTML='';app.innerHTML='';}
 async function start(){
  try{const session=await api('session');
  if(!session.initialized){gate('Khởi tạo hệ thống',session.canInitialize?'Bạn đã đăng nhập đúng tài khoản Owner. Khởi tạo 77 KPI năm 2027 và cơ sở dữ liệu trống, không sao chép kết quả giả lập.':'Hệ thống đang chờ Owner khởi tạo dữ liệu.',session.canInitialize?btn('Khởi tạo KPI 2027','initialize','plus','','primary')+'<hr><form id="restore-form"><h3>Khôi phục cơ sở dữ liệu trống</h3><p class="inline-note">Chỉ dùng tệp mã hóa từ hệ thống này và giữ nguyên khóa bảo mật gốc. Không thể ghi đè dữ liệu đang hoạt động.</p><div class="form-field"><label class="label" for="restore-file">Tệp sao lưu .ifsbak</label><input id="restore-file" name="backup" type="file" accept=".ifsbak" required></div><div class="form-field"><label class="label" for="restore-confirm">Nhập KHOI PHUC CO SO DU LIEU TRONG</label><input id="restore-confirm" name="confirm" required autocomplete="off"></div><button class="btn primary" type="submit">Khôi phục từ bản sao</button></form>':'');return;}
@@ -116,7 +119,8 @@ function renderDrawer(){
   if(k.metrics.some(m=>!M.isKnown(m.target)))body+='<div class="alert">KPI chưa có mục tiêu định lượng rõ trong Excel. Dev cần xác nhận cách tính trước khi kết luận đạt.</div>';
   if(canReport)body+='<div class="section"><h3>Cập nhật kết quả lũy kế</h3><p class="inline-note">Nhập tổng kết quả tại thời điểm này, không cộng dồn các lần nộp. Tất cả lần cập nhật được giữ lại.</p><form id="report-form">'+k.metrics.map((m,i)=>'<div class="metric-block"><div class="metric-info"><label class="label" for="metric-'+i+'">'+esc(m.label)+'</label><small>Mục tiêu: '+esc(fmtTarget(m))+'</small></div>'+(m.kind==='milestone'?'<select id="metric-'+i+'" name="m'+i+'">'+options([['','Chưa báo cáo'],['0','Chưa đạt'],['1','Đã đạt']],p.report?.values[i]??'')+'</select>':'<input type="number" min="0" '+(m.kind==='percent'?'max="100"':'')+' step="any" id="metric-'+i+'" name="m'+i+'" value="'+esc(p.report?.values[i]??'')+'" placeholder="Kết quả">')+'</div>').join('')+'<div class="form-field"><label class="label" for="report-date">Ngày báo cáo</label><input id="report-date" name="date" type="date" required value="'+(new Date().getFullYear()===k.year?new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}):k.year+'-01-01')+'"></div><div class="form-field"><label class="label" for="notes">Nội dung cập nhật</label><textarea id="notes" name="notes" placeholder="Mô tả kết quả, khó khăn hoặc tiến độ…"></textarea></div><div class="form-field"><label class="label">Minh chứng (nhiều tệp)</label><div class="upload">'+icon('upload')+'<strong>Chọn tệp hoặc kéo thả</strong>PDF, tài liệu, ảnh, video · tối đa 20 MB/tệp, 10 tệp/lần<input id="files" name="files" type="file" multiple '+(s.drive.connected?'':'disabled')+' aria-label="Chọn minh chứng"></div><div id="file-chips" class="file-chips"></div>'+(isQA(k)&&s.drive.connected?btn('Nạp 2 tệp QA mẫu','qa-files','file')+btn('Nạp tệp QA 19 MB','qa-large','file')+btn('Nạp tệp QA quá giới hạn','qa-oversize','file'):'')+'<div id="upload-progress" class="inline-note"></div></div><button class="btn primary" type="submit">'+icon('check')+' Lưu cập nhật</button></form></div>';
   if(canReview)body+='<div class="section"><h3>Nhận xét và yêu cầu bổ sung</h3><form id="review-form"><div class="form-field"><label class="label" for="review-type">Loại trao đổi</label><select id="review-type" name="type"><option value="comment">Nhận xét</option><option value="request">Yêu cầu bổ sung</option></select></div><div class="form-field"><label class="label" for="review-message">Nội dung</label><textarea id="review-message" name="message" required placeholder="Nhập nhận xét hoặc yêu cầu đơn vị bổ sung…"></textarea></div><button class="btn primary" type="submit">'+icon('message')+' Gửi</button></form></div>';
-  if(admin&&!s.years[k.year].locked)body+='<div class="section"><h3>Quản trị chỉ tiêu</h3><div class="hero-actions">'+btn('Chỉnh sửa KPI','edit-kpi','settings')+btn(k.active?'Lưu trữ KPI':'Khôi phục KPI','archive-kpi',k.active?'lock':'history','','danger')+'</div><p class="inline-note">Lưu trữ không xóa báo cáo hoặc minh chứng đã nộp.</p></div>';
+  if(admin&&k.year===2027&&k.sourceRow!==null)body+='<div class="section"><p class="inline-note">KPI nguồn 2027 đã được bảo vệ; chỉ cập nhật kết quả, không sửa hoặc lưu trữ danh mục.</p></div>';
+  else if(admin&&!s.years[k.year].locked)body+='<div class="section"><h3>Quản trị chỉ tiêu</h3><div class="hero-actions">'+btn('Chỉnh sửa KPI','edit-kpi','settings')+btn(k.active?'Lưu trữ KPI':'Khôi phục KPI','archive-kpi',k.active?'lock':'history','','danger')+'</div><p class="inline-note">Lưu trữ không xóa báo cáo hoặc minh chứng đã nộp.</p></div>';
   if(s.years[k.year].locked)body+='<div class="alert">Năm KPI đã khóa · chỉ xem.</div>';
  }else if(tab==='history')body=reps.length?reps.map(r=>'<div class="history-item"><div class="history-top"><b>'+esc(r.actor)+'</b><span class="history-time">'+time(r.createdAt)+'</span></div><div class="unit-txt">Ngày báo cáo: '+esc(r.date)+'</div><p>'+(r.metrics||k.metrics).map((m,i)=>esc(m.label)+': '+num(r.values[i])+' '+esc(m.unit||'')).join(' · ')+'</p><p>'+esc(r.notes||'Không có ghi chú')+'</p>'+fileList(r.files)+'</div>').join(''):empty('Chưa có lịch sử','Các lần cập nhật sẽ được giữ nguyên tại đây.');
  else if(tab==='files')body=!canEvidence?empty('Minh chứng giới hạn theo đơn vị','Chỉ đơn vị phụ trách và quản lý được xem tệp minh chứng. Kết quả và nhận xét vẫn hiển thị.'):reps.some(r=>r.files.length)?reps.filter(r=>r.files.length).map(r=>'<div class="history-item"><div class="history-top"><b>'+esc(r.actor)+'</b><span class="history-time">'+time(r.createdAt)+'</span></div>'+fileList(r.files)+'</div>').join(''):empty('Chưa có minh chứng','Đơn vị có thể đính kèm nhiều tệp khi cập nhật.');

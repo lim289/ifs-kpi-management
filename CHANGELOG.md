@@ -34,3 +34,7 @@
 - Immutable report and audit rows. Server-side year/account locks and per-unit evidence access.
 - Implement central Google OAuth offline, restricted expected account, encrypted token, owner setup, Drive API folders and resumable uploads with stable ids.
 - Google live setup requires owner OAuth client/consent. No live Drive write performed yet.
+
+## 0.7.0 — Bảo vệ danh mục & phiên đăng nhập
+- Bảo vệ danh mục nguồn 2027 (catalog giả lập trong repo công khai), bắt buộc phiên kết quả, nhật ký local auth và tải tệp.
+- Xem docs/maintenance-roadmap.md.

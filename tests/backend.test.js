@@ -25,7 +25,8 @@ const env={DB:new D1,OWNER_EMAIL:owner[0],DRIVE_EXPECTED_EMAIL:'drive@example.te
 const worker=createWorker({'/index.html':{content:'signin',type:'text/html'}},catalog);
 function request(path,user,body,opts={}){const h=new Headers(opts.headers);if(user){h.set('oai-authenticated-user-email',user[0]);h.set('oai-authenticated-user-id',user[1]);}if(body!==undefined){h.set('Origin',opts.origin??origin);if(!(body instanceof FormData))h.set('Content-Type','application/json');}return new Request(origin+path,{method:body===undefined?'GET':'POST',headers:h,body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)});}
 async function call(path,user,body,opts){const r=await worker.fetch(request(path,user,body,opts),env);return{status:r.status,data:await r.json()};}
-const mut=(actor,action,body={})=>call('/api/mutate',actor,{action,...body});
+const latestId=id=>env.DB.raw.prepare('SELECT id FROM reports WHERE kpi_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1').get(id)?.id??null;
+const mut=(actor,action,body={})=>call('/api/mutate',actor,{action,...(action==='report'?{lastReportId:latestId(body.kpiId)}:{}),...body});
 const act=async(a,role,unitId=null)=>{assert.equal((await mut(owner,'create-account',{email:a[0],name:a[1],role,unitId})).status,200);assert.equal((await call('/api/activate',a,{})).status,200);};
 test('server authorization, immutable real data, accounts, cross-unit access, locks and OAuth guard',async()=>{
  assert.equal((await call('/api/state',null)).status,401);
@@ -48,6 +49,8 @@ test('server authorization, immutable real data, accounts, cross-unit access, lo
  assert.equal((await mut(dev,'report',report(k.id))).status,200);
  assert.equal((await mut(owner,'report',report(k.id))).status,200);
  assert.equal((await mut(cl,'save-kpi',{id:k.id,title:'Tamper',metrics:k.metrics})).status,403);
+ for(const a of [owner,dev]){assert.equal((await mut(a,'save-kpi',{id:k.id,title:'Tamper',metrics:k.metrics})).status,409);assert.equal((await mut(a,'archive-kpi',{id:k.id})).status,409);}
+ assert.deepEqual((await call('/api/state',owner)).data.kpis,os.kpis);
  let firstReport=report(k.id);assert.equal((await mut(cl,'report',firstReport)).status,200);assert.equal((await mut(cl,'report',firstReport)).data.duplicate,true);
  let second=report(k.id);second.values=[97];assert.equal((await mut(cl,'report',second)).status,200);
  const s2=(await call('/api/state',cl)).data;assert.equal(s2.reports.length,5);assert.equal(s2.reports.at(-1).values[0],97);assert.equal((await call('/api/state',bio)).data.reports.filter(r=>r.kpiId===k.id).length,5);
@@ -140,7 +143,7 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   const qa=await mut(owner,'create-account',{username:qaUser,name:'Backup test',role:'unit',unitId:'CL',password:qaPassword});assert.equal(qa.status,200);
   assert.equal((await call('/api/backup/create',dev,{})).status,403);
   assert.equal((await call('/api/backup/list',cl)).status,403);
-  const created=await call('/api/backup/create',owner,{});assert.equal(created.status,200,JSON.stringify(created.data));assert.equal(created.data.verified,true);assert.equal(created.data.summary.official2027,catalog.kpis.filter(k=>k.year===2027&&k.sourceRow!==null).length);
+  const created=await call('/api/backup/create',owner,{});assert.equal(created.status,200,JSON.stringify(created.data));assert.equal(created.data.verified,true);assert.equal(created.data.summary.official2027,77);
   const backupId=created.data.id,backup=remote.get(backupId);assert(backup?.bytes);
   assert.equal((await call('/api/backup/list',owner)).data.files[0].id,backupId);
   assert.equal((await call('/api/backup/verify',owner,{id:backupId})).data.verified,true);
@@ -156,7 +159,7 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   const tampered=JSON.parse(encrypted);tampered.encrypted=tampered.encrypted.replace(/\.([A-Za-z0-9_-])/,(_,c)=>'.'+(c==='A'?'B':'A'));
   assert.equal((await restore(owner,JSON.stringify(tampered))).status,400);
   assert.equal(recovery.DB.raw.prepare('SELECT count(*) AS n FROM kpis').get().n,0);
-  const restored=await restore(owner,encrypted);assert.equal(restored.status,200,await restored.clone().text());assert.equal((await restored.json()).summary.official2027,catalog.kpis.filter(k=>k.year===2027&&k.sourceRow!==null).length);
+  const restored=await restore(owner,encrypted);assert.equal(restored.status,200,await restored.clone().text());assert.equal((await restored.json()).summary.official2027,77);
   for(const table of ['units','years','accounts','kpis','local_credentials','reports','evidence','reviews','drive_config','drive_folders']){
     assert.deepEqual(recovery.DB.raw.prepare('SELECT * FROM '+table+' ORDER BY rowid').all(),env.DB.raw.prepare('SELECT * FROM '+table+' ORDER BY rowid').all(),table);
   }
@@ -198,7 +201,7 @@ test('username accounts, scoped permissions, cookies, logout, reset and lock',as
  const localReview={action:'review',id:crypto.randomUUID(),kpiId:other.id,type:'request',message:'test local dev request'};
  assert.equal((await call('/api/mutate',null,localReview,opts)).status,200);
  assert.equal((await call('/api/mutate',null,{...localReview,id:crypto.randomUUID()},unitOpts)).status,403);
- const localReport={action:'report',id:crypto.randomUUID(),kpiId:other.id,values:other.metrics.map(()=>null),notes:'test local dev',date:'2027-01-20',fileIds:[]};
+ const localReport={action:'report',lastReportId:latestId(other.id),id:crypto.randomUUID(),kpiId:other.id,values:other.metrics.map(()=>null),notes:'test local dev',date:'2027-01-20',fileIds:[]};
  assert.equal((await call('/api/mutate',null,localReport,opts)).status,200);
  assert.equal((await call('/api/mutate',null,localReport,{...opts,origin:'https://evil.example'})).status,403);
  const target=devState.data.actor.id;
@@ -208,7 +211,8 @@ test('username accounts, scoped permissions, cookies, logout, reset and lock',as
  const newLogin=await signin(reset.data.credential);assert.equal(newLogin.status,200);const newOpts={headers:{Cookie:newLogin.headers.get('Set-Cookie').split(';')[0]}};
  assert.equal((await call('/api/logout',null,{},newOpts)).status,200);assert.equal((await call('/api/state',null,undefined,newOpts)).status,401);
  assert.equal((await mut(owner,'toggle-account',{id:target})).status,200);assert.equal((await signin(reset.data.credential)).status,401);
- assert(!JSON.stringify(env.DB.raw.prepare('SELECT * FROM audit').all()).includes(cred.password));
+ const audit=env.DB.raw.prepare('SELECT * FROM audit').all();
+ assert(!JSON.stringify(audit).includes(cred.password));assert(audit.some(x=>x.action==='Đăng nhập thành công'));assert(audit.some(x=>x.action==='Đăng nhập thất bại'));assert(audit.some(x=>x.action==='Đăng xuất'));
  for(let i=0;i<6;i++)await signin({username:'absent-user',password:'bad'});
  assert.equal((await signin({username:'absent-user',password:'bad'})).status,429);
 });
@@ -251,6 +255,9 @@ test('username dot and @; cross-client shared revision and stale report guard',a
  const rev=(await call('/api/revision',null,undefined,opts)).data.revision;assert(rev>initial.rev);
  assert.equal((await call('/api/revision',null)).status,401);
  const stale={...updated,id:crypto.randomUUID(),values:[90]};
+ const missing={...stale};delete missing.lastReportId;
+ assert.equal((await call('/api/mutate',null,{action:'report',...missing},opts)).status,400);
+ assert.equal((await call('/api/revision',null,undefined,opts)).data.actorId,initial.actor.id);
  assert.equal((await call('/api/mutate',null,{action:'report',...stale},opts)).status,409);
  const latestState=(await call('/api/state',null,undefined,opts)).data;
  assert.equal(latestState.reports.filter(r=>r.kpiId===k.id).at(-1).id,updated.id);

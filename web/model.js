@@ -11,7 +11,7 @@ export function attained(m,v){
 export function targetProgress(m,v){
  if(!isKnown(v)||!isKnown(m.target))return null;
  if(m.op==='lt'||m.op==='lte'||m.op==='eq'||m.target===0)return attained(m,v)?100:0;
- return Math.min(m.op==='gt'&&!attained(m,v)?99.99:100,Math.max(0,100*v/m.target));
+ return Math.min(!attained(m,v)?99.99:100,Math.max(0,100*v/m.target));
 }
 export function assess(s,k){
  const report=latest(s,k), values=report?.values||[];

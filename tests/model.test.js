@@ -13,3 +13,16 @@ test('CSV UTF-8 BOM, quoted commas and quotes, newline and formula-injection gua
  const csv=M.encodeCsv([['Mã KPI','Tên'],['CL-01','Việt Nam, "IFS"'],['CL-02','=1+1'],['CL-03','  @SUM(1)'],['CL-04','line\nnew']]);
  assert(csv.startsWith('\uFEFF'));assert(csv.includes('"Việt Nam, ""IFS"""'));assert(csv.includes(`"'=1+1"`));assert(csv.includes(`"'  @SUM(1)"`));assert(csv.includes('"line\nnew"'));assert(csv.includes('\r\n'));
 });
+
+test('every catalog criterion: exact threshold, unknown and compound semantics',()=>{
+ for(const k of c.kpis)for(const m of k.metrics){
+  if(m.target===null){assert.equal(M.targetProgress(m,1),null);assert.equal(M.attained(m,1),false);continue;}
+  const target=m.target;
+  assert.equal(M.attained(m,target),['gte','lte','eq'].includes(m.op),k.code+' '+m.op);
+  assert.equal(M.targetProgress(m,null),null);
+  const delta=m.kind==='count'||m.kind==='milestone'?1:0.001;
+  if(target>=delta){const v=target-delta;assert.equal(M.attained(m,v),['lt','lte'].includes(m.op));if(!M.attained(m,v))assert(M.targetProgress(m,v)<100);}
+  if((m.kind!=='percent'||target+delta<=100)&&(m.kind!=='milestone'||target+delta<=1)){const v=target+delta;assert.equal(M.attained(m,v),['gt','gte'].includes(m.op));if(!M.attained(m,v))assert(M.targetProgress(m,v)<100);}
+ }
+ assert.equal(M.targetProgress({op:'gte',target:100},99.999),99.99);
+});
