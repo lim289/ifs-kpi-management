@@ -1,3 +1,9 @@
+# v0.5.1 — 2026-12-30
+- Owner/Dev tự chọn hoặc sinh mật khẩu khi tạo và đặt lại tài khoản; mật khẩu mới dùng PBKDF2 có salt và khóa bí mật. Thu hồi phiên cũ, bảo vệ quyền Owner.
+- Chuyển tài khoản để nghiệm thu; xác nhận lưu trữ/khôi phục trong ứng dụng.
+- Tải lên và đọc lại 2 tệp QA qua Drive thật thành công. Kiểm thử đăng nhập, đổi mật khẩu và khóa tài khoản đơn vị trên Site.
+- Không đổi schema, không seed lại. 12 ca kiểm thử tự động đạt. KPI QA đã lưu trữ, 77 KPI chính thức không thay đổi.
+
 # v0.4.0 — 2026-12-30
 - Tất cả tài khoản hợp lệ xem KPI, tiến độ, lịch sử kết quả và nhận xét toàn Viện. Đơn vị chỉ cập nhật và truy cập tệp minh chứng thuộc phạm vi mình.
 - Owner/Dev/Viện nhận xét, yêu cầu bổ sung và đóng yêu cầu.

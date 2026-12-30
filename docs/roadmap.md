@@ -21,3 +21,11 @@ Cập nhật 30/12/2026 — v0.4.0. Mục tiêu: hệ thống KPI cấp viện, 
 
 ## Quy tắc source control
 Public repository chỉ lưu mã nguồn, migration, test, tài liệu, demo catalog và cấu hình mẫu. Không commit thông tin nội bộ/secret/backup dữ liệu. Source thực tế trên hosting có catalog được phép sử dụng và runtime secrets riêng; không dùng public demo để ghi đè production. Mọi thay đổi có commit/changelog, test trước triển khai.
+
+
+## Cập nhật v0.5.1
+- Tự đặt/đặt lại mật khẩu: hoàn tất; 12/12 kiểm thử tự động đạt.
+- Drive live: nộp và đọc lại 2 tệp thử đạt.
+- Đăng nhập đơn vị live, chặn cập nhật chéo, đổi/reset mật khẩu, khóa tài khoản QA: đạt.
+- KPI test đã lưu trữ. 77 chỉ tiêu chính thức được giữ nguyên.
+- Cổng truy cập hosting vẫn riêng tư. Cần Owner duyệt phương án cho các đơn vị truy cập thực tế, thử Dev/Viện ngoài allowlist, backup/restore và tệp lớn; không mở ra ngoài lúc nghiệm thu.

@@ -143,7 +143,7 @@ async function mutate(env,a,d){
    const id=uuid();
    if(d.username!==undefined){
     const username=normalizeUsername(d.username);assert(validUsername(username),400,'Tên đăng nhập gồm 3–40 ký tự a-z, 0-9, dấu chấm, gạch dưới hoặc gạch ngang.');
-    const password=random(),mac=await passwordMac(env,username,password);
+    const password=choosePassword(d.password),mac=await passwordHash(env,username,password);
     st=[sql(env,"INSERT INTO accounts(id,email,principal,role,unit_id,name,active,created_at,auth_kind) VALUES(?,?,?,?,?,?,1,?,'local')",id,'local-'+id+'@accounts.invalid','local:'+id,role,uid,name,iso()),sql(env,'INSERT INTO local_credentials(account_id,username,password_mac,created_at,changed_at) VALUES(?,?,?,?,?)',id,username,mac,iso(),iso())];
     credential={username,password};label='Cấp tài khoản';detail={username,role,unitId:uid};
    }else{
@@ -154,7 +154,7 @@ async function mutate(env,a,d){
    const target=await first(env,'SELECT a.*,lc.username FROM accounts a LEFT JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=?',d.id);assert(target&&target.role!=='owner'&&target.id!==a.id&&(target.role!=='dev'||a.role==='owner'),403,'Không được thay đổi tài khoản này.');
    if(action==='reset-password'){
     assert(target.auth_kind==='local'&&target.username,400,'Chỉ đặt lại mật khẩu cho tài khoản tên đăng nhập.');
-    const password=random(),mac=await passwordMac(env,target.username,password);
+    const password=choosePassword(d.password),mac=await passwordHash(env,target.username,password);
     st=[sql(env,'UPDATE local_credentials SET password_mac=?,changed_at=? WHERE account_id=?',mac,iso(),target.id),sql(env,'DELETE FROM local_sessions WHERE account_id=?',target.id)];
     credential={username:target.username,password};label='Đặt lại mật khẩu';
    }else{st=[sql(env,'UPDATE accounts SET active=? WHERE id=?',target.active?0:1,target.id),sql(env,'DELETE FROM local_sessions WHERE account_id=?',target.id)];label=target.active?'Khóa tài khoản':'Mở tài khoản';}
@@ -193,6 +193,20 @@ async function passwordMac(env,username,password){
  const key=await crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign']);
  return b64(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('ifs-local-v1\n'+username+'\n'+password))));
 }
+// New passwords use salted, peppered PBKDF2. Existing credentials remain valid until reset.
+function choosePassword(value){
+ if(value===undefined||value==='')return random();
+ assert(typeof value==='string'&&value.length>=12&&value.length<=128&&!!value.trim(),400,'Mật khẩu phải có 12–128 ký tự, không được chỉ gồm khoảng trắng.');
+ return value;
+}
+async function passwordHash(env,username,password,previous){
+ const mac=await passwordMac(env,username,password);
+ if(previous!==undefined&&!previous.startsWith('v2$'))return mac;
+ const salt=previous?previous.split('$')[2]:b64(crypto.getRandomValues(new Uint8Array(16)));
+ const key=await crypto.subtle.importKey('raw',unb64(mac),'PBKDF2',false,['deriveBits']);
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unb64(salt),iterations:100000},key,256);
+ return 'v2$100000$'+salt+'$'+b64(new Uint8Array(bits));
+}
 function sameMac(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;}
 async function throttle(env,key,bucket,limit){
  const hit=await first(env,'INSERT INTO login_throttle(key,bucket,attempts) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN bucket=excluded.bucket THEN attempts+1 ELSE 1 END,bucket=excluded.bucket RETURNING attempts',key,bucket);
@@ -206,7 +220,7 @@ async function login(req,env){
  await throttle(env,'user:'+await sha(username),bucket,6);
  await sql(env,'DELETE FROM login_throttle WHERE bucket<?',bucket-1).run();
  const ac=await first(env,"SELECT a.*,lc.password_mac FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE lc.username=? AND a.auth_kind='local'",username);
- const mac=await passwordMac(env,username,password);
+ const mac=await passwordHash(env,username,password,ac?.password_mac??'legacy');
  assert(ac&&sameMac(ac.password_mac,mac)&&ac.active,401,'Tên đăng nhập hoặc mật khẩu không đúng.');
  const token=random(),hash=await sha(token),now=Math.floor(Date.now()/1000);
  const result=await sql(env,'INSERT INTO local_sessions(token_hash,account_id,expires_at,created_at) SELECT ?,a.id,?,? FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=? AND a.active=1 AND lc.password_mac=?',hash,now+SESSION_AGE,iso(),ac.id,mac).run();

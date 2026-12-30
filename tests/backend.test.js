@@ -164,3 +164,27 @@ test('username accounts, scoped permissions, cookies, logout, reset and lock',as
  for(let i=0;i<6;i++)await signin({username:'absent-user',password:'bad'});
  assert.equal((await signin({username:'absent-user',password:'bad'})).status,429);
 });
+
+test('creator chooses or resets a password; no plaintext, old sessions revoked, protected roles',async()=>{
+ const first='Custom-QA-Password-Alpha',second='Custom-QA-Password-Beta';
+ const data={username:'chosen-qa',name:'QA custom',role:'unit',unitId:'CL'};
+ assert.equal((await mut(dev,'create-account',{...data,password:'short'})).status,400);
+ assert.equal((await mut(dev,'create-account',{...data,password:42})).status,400);
+ const created=await mut(dev,'create-account',{...data,password:first});assert.equal(created.status,200);assert.equal(created.data.credential.password,first);
+ const account=(await call('/api/state',owner)).data.accounts.find(a=>a.username===data.username);
+ const mac=env.DB.raw.prepare('SELECT password_mac FROM local_credentials WHERE account_id=?').get(account.id).password_mac;
+ assert.match(mac,/^v2\$100000\$/);assert(!mac.includes(first));
+ const login=async password=>worker.fetch(request('/api/login',null,{username:data.username,password}),env);
+ const r=await login(first);assert.equal(r.status,200);const opts={headers:{Cookie:r.headers.get('Set-Cookie').split(';')[0]}};
+ assert.equal((await call('/api/state',null,undefined,opts)).data.actor.role,'unit');
+ assert.equal((await mut(inst,'reset-password',{id:account.id,password:second})).status,403);
+ assert.equal((await call('/api/mutate',null,{action:'reset-password',id:account.id,password:second},opts)).status,403);
+ assert.equal((await mut(dev,'reset-password',{id:account.id,password:'too-short'})).status,400);
+ const reset=await mut(dev,'reset-password',{id:account.id,password:second});assert.equal(reset.status,200);assert.equal(reset.data.credential.password,second);
+ assert.equal((await call('/api/state',null,undefined,opts)).status,401);
+ assert.equal((await login(first)).status,401);assert.equal((await login(second)).status,200);
+ assert(!JSON.stringify(env.DB.raw.prepare('SELECT * FROM audit').all()).includes(second));
+ assert(!JSON.stringify((await call('/api/state',owner)).data).includes(second));
+ const protectedAccount=(await call('/api/state',owner)).data.accounts.find(a=>a.role==='owner');
+ assert.equal((await mut(dev,'reset-password',{id:protectedAccount.id,password:second})).status,403);
+});

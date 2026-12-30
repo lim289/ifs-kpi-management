@@ -1,2 +1,0 @@
-IFS KPI QA synthetic fixture. No official data.
-For isolated test KPI only.
