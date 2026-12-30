@@ -1,0 +1,71 @@
+{
+  "year": 2027,
+  "source": "Dữ liệu minh họa công khai (không phải IFS)",
+  "units": [
+    {
+      "id": "DEMO",
+      "name": "ĐƠN VỊ MINH HỌA",
+      "short": "Đơn vị minh họa",
+      "icon": "leaf"
+    }
+  ],
+  "kpis": [
+    {
+      "id": "2027-DEMO-01",
+      "code": "DEMO-01",
+      "no": 1,
+      "unitId": "DEMO",
+      "year": 2027,
+      "title": "Hoàn thành báo cáo chuyên môn",
+      "metrics": [
+        {
+          "label": "Kết quả thực hiện",
+          "target": 10,
+          "kind": "count",
+          "op": "gte",
+          "unit": "báo cáo"
+        }
+      ],
+      "active": true,
+      "sourceRow": null
+    },
+    {
+      "id": "2027-DEMO-02",
+      "code": "DEMO-02",
+      "no": 2,
+      "unitId": "DEMO",
+      "year": 2027,
+      "title": "Tỷ lệ hoàn thành đúng hạn",
+      "metrics": [
+        {
+          "label": "Kết quả thực hiện",
+          "target": 90,
+          "kind": "percent",
+          "op": "gte",
+          "unit": "%"
+        }
+      ],
+      "active": true,
+      "sourceRow": null
+    },
+    {
+      "id": "2027-DEMO-03",
+      "code": "DEMO-03",
+      "no": 3,
+      "unitId": "DEMO",
+      "year": 2027,
+      "title": "Tỷ lệ hồ sơ cần sửa",
+      "metrics": [
+        {
+          "label": "Kết quả thực hiện",
+          "target": 5,
+          "kind": "percent",
+          "op": "lt",
+          "unit": "%"
+        }
+      ],
+      "active": true,
+      "sourceRow": null
+    }
+  ]
+}

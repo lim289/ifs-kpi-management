@@ -1,0 +1,23 @@
+# v0.4.0 — 2026-12-30
+- Tất cả tài khoản hợp lệ xem KPI, tiến độ, lịch sử kết quả và nhận xét toàn Viện. Đơn vị chỉ cập nhật và truy cập tệp minh chứng thuộc phạm vi mình.
+- Owner/Dev/Viện nhận xét, yêu cầu bổ sung và đóng yêu cầu.
+- Không thay đổi schema, không seed lại dữ liệu 2027.
+
+# v0.3.0 — 2026-12-30
+- Tên đăng nhập không cần email; mật khẩu ngẫu nhiên một lần, session bảo mật, giới hạn thử sai, khóa/đặt lại thu hồi session.
+- Owner/Dev/Viện cập nhật và nộp minh chứng toàn Viện; đơn vị chỉ cập nhật đơn vị mình.
+- Migration bổ sung, giữ nguyên KPI 2027, kết quả, audit và tài khoản cũ.
+- Tạm giữ quyền truy cập Site hiện trạng; chờ Owner quyết định cổng đăng nhập và nghiệm thu Google OAuth thật.
+
+# Changelog
+## 0.1.0 — 2026-12-30
+- Import 77 KPI từ 2027 Excel, phân nhóm 6 đơn vị.
+- Prototype dashboard, reporting revisions, evidence browser storage, institute comments and supplementation requests, administration, audit and CSV export.
+- Login/DB/Drive production integration not yet configured.
+
+## 0.2.0 — 2026-12-30
+- Migrate static demo to Worker + D1, Site identity and server enforced roles.
+- Seed only fixed 2027 KPI; no demo values/nonpersistent user.
+- Immutable report and audit rows. Server-side year/account locks and per-unit evidence access.
+- Implement central Google OAuth offline, restricted expected account, encrypted token, owner setup, Drive API folders and resumable uploads with stable ids.
+- Google live setup requires owner OAuth client/consent. No live Drive write performed yet.

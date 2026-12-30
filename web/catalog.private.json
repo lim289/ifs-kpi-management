@@ -1,0 +1,1514 @@
+{
+  "year": 2027,
+  "source": "Danh mục tổng hợp giả lập — không có dữ liệu nội bộ",
+  "units": [
+    {
+      "id": "CL",
+      "name": "ĐƠN VỊ MINH HỌA 1",
+      "short": "Đơn vị 1",
+      "icon": "leaf"
+    },
+    {
+      "id": "BIO",
+      "name": "ĐƠN VỊ MINH HỌA 2",
+      "short": "Đơn vị 2",
+      "icon": "flask"
+    },
+    {
+      "id": "IT",
+      "name": "ĐƠN VỊ MINH HỌA 3",
+      "short": "Đơn vị 3",
+      "icon": "globe"
+    },
+    {
+      "id": "TH",
+      "name": "ĐƠN VỊ MINH HỌA 4",
+      "short": "Đơn vị 4",
+      "icon": "briefcase"
+    },
+    {
+      "id": "LS",
+      "name": "ĐƠN VỊ MINH HỌA 5",
+      "short": "Đơn vị 5",
+      "icon": "trees"
+    },
+    {
+      "id": "TN",
+      "name": "ĐƠN VỊ MINH HỌA 6",
+      "short": "Đơn vị 6",
+      "icon": "mountain"
+    }
+  ],
+  "kpis": [
+    {
+      "id": "2027-CL-01",
+      "code": "CL-01",
+      "no": 1,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.01",
+      "metrics": [
+        {
+          "label": "Tỷ lệ hoàn thành minh họa",
+          "target": 95,
+          "kind": "percent",
+          "op": "gte",
+          "unit": "%"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-02",
+      "code": "CL-02",
+      "no": 2,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.02",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 5,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-03",
+      "code": "CL-03",
+      "no": 3,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.03",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 6,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-04",
+      "code": "CL-04",
+      "no": 4,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.04",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 7,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-05",
+      "code": "CL-05",
+      "no": 5,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.05",
+      "metrics": [
+        {
+          "label": "Mốc minh họa",
+          "target": 1,
+          "kind": "milestone",
+          "op": "gte",
+          "unit": "mốc"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-06",
+      "code": "CL-06",
+      "no": 6,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.06",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 9,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-07",
+      "code": "CL-07",
+      "no": 7,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.07",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 10,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-08",
+      "code": "CL-08",
+      "no": 8,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.08",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 11,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-09",
+      "code": "CL-09",
+      "no": 9,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.09",
+      "metrics": [
+        {
+          "label": "Mục tiêu cần xác nhận",
+          "target": null,
+          "kind": "unknown",
+          "op": "gte",
+          "unit": ""
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-10",
+      "code": "CL-10",
+      "no": 10,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.10",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 13,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-CL-11",
+      "code": "CL-11",
+      "no": 11,
+      "unitId": "CL",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 1.11",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 14,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-01",
+      "code": "BIO-01",
+      "no": 1,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.01",
+      "metrics": [
+        {
+          "label": "Tỷ lệ hoàn thành minh họa",
+          "target": 95,
+          "kind": "percent",
+          "op": "gte",
+          "unit": "%"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-02",
+      "code": "BIO-02",
+      "no": 2,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.02",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 5,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-03",
+      "code": "BIO-03",
+      "no": 3,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.03",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 6,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-04",
+      "code": "BIO-04",
+      "no": 4,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.04",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 7,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-05",
+      "code": "BIO-05",
+      "no": 5,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.05",
+      "metrics": [
+        {
+          "label": "Mốc minh họa",
+          "target": 1,
+          "kind": "milestone",
+          "op": "gte",
+          "unit": "mốc"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-06",
+      "code": "BIO-06",
+      "no": 6,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.06",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 9,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-07",
+      "code": "BIO-07",
+      "no": 7,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.07",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 10,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-08",
+      "code": "BIO-08",
+      "no": 8,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.08",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 11,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-09",
+      "code": "BIO-09",
+      "no": 9,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.09",
+      "metrics": [
+        {
+          "label": "Mục tiêu cần xác nhận",
+          "target": null,
+          "kind": "unknown",
+          "op": "gte",
+          "unit": ""
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-10",
+      "code": "BIO-10",
+      "no": 10,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.10",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 13,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-11",
+      "code": "BIO-11",
+      "no": 11,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.11",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 14,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-BIO-12",
+      "code": "BIO-12",
+      "no": 12,
+      "unitId": "BIO",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 2.12",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 15,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-01",
+      "code": "IT-01",
+      "no": 1,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.01",
+      "metrics": [
+        {
+          "label": "Tỷ lệ hoàn thành minh họa",
+          "target": 95,
+          "kind": "percent",
+          "op": "gte",
+          "unit": "%"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-02",
+      "code": "IT-02",
+      "no": 2,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.02",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 5,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-03",
+      "code": "IT-03",
+      "no": 3,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.03",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 6,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-04",
+      "code": "IT-04",
+      "no": 4,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.04",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 7,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-05",
+      "code": "IT-05",
+      "no": 5,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.05",
+      "metrics": [
+        {
+          "label": "Mốc minh họa",
+          "target": 1,
+          "kind": "milestone",
+          "op": "gte",
+          "unit": "mốc"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-06",
+      "code": "IT-06",
+      "no": 6,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.06",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 9,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-07",
+      "code": "IT-07",
+      "no": 7,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.07",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 10,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-08",
+      "code": "IT-08",
+      "no": 8,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.08",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 11,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-09",
+      "code": "IT-09",
+      "no": 9,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.09",
+      "metrics": [
+        {
+          "label": "Mục tiêu cần xác nhận",
+          "target": null,
+          "kind": "unknown",
+          "op": "gte",
+          "unit": ""
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-10",
+      "code": "IT-10",
+      "no": 10,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.10",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 13,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-11",
+      "code": "IT-11",
+      "no": 11,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.11",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 14,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-IT-12",
+      "code": "IT-12",
+      "no": 12,
+      "unitId": "IT",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 3.12",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 15,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-01",
+      "code": "TH-01",
+      "no": 1,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.01",
+      "metrics": [
+        {
+          "label": "Tỷ lệ hoàn thành minh họa",
+          "target": 95,
+          "kind": "percent",
+          "op": "gte",
+          "unit": "%"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-02",
+      "code": "TH-02",
+      "no": 2,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.02",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 5,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-03",
+      "code": "TH-03",
+      "no": 3,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.03",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 6,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-04",
+      "code": "TH-04",
+      "no": 4,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.04",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 7,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-05",
+      "code": "TH-05",
+      "no": 5,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.05",
+      "metrics": [
+        {
+          "label": "Mốc minh họa",
+          "target": 1,
+          "kind": "milestone",
+          "op": "gte",
+          "unit": "mốc"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-06",
+      "code": "TH-06",
+      "no": 6,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.06",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 9,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-07",
+      "code": "TH-07",
+      "no": 7,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.07",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 10,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-08",
+      "code": "TH-08",
+      "no": 8,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.08",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 11,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-09",
+      "code": "TH-09",
+      "no": 9,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.09",
+      "metrics": [
+        {
+          "label": "Mục tiêu cần xác nhận",
+          "target": null,
+          "kind": "unknown",
+          "op": "gte",
+          "unit": ""
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-10",
+      "code": "TH-10",
+      "no": 10,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.10",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 13,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-11",
+      "code": "TH-11",
+      "no": 11,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.11",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 14,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TH-12",
+      "code": "TH-12",
+      "no": 12,
+      "unitId": "TH",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 4.12",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 15,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-01",
+      "code": "LS-01",
+      "no": 1,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.01",
+      "metrics": [
+        {
+          "label": "Tỷ lệ hoàn thành minh họa",
+          "target": 95,
+          "kind": "percent",
+          "op": "gte",
+          "unit": "%"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-02",
+      "code": "LS-02",
+      "no": 2,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.02",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 5,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-03",
+      "code": "LS-03",
+      "no": 3,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.03",
+      "metrics": [
+        {
+          "label": "Điều kiện A",
+          "target": 5,
+          "kind": "percent",
+          "op": "lt",
+          "unit": "%"
+        },
+        {
+          "label": "Điều kiện B",
+          "target": 10,
+          "kind": "percent",
+          "op": "lt",
+          "unit": "%"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-04",
+      "code": "LS-04",
+      "no": 4,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.04",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 7,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-05",
+      "code": "LS-05",
+      "no": 5,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.05",
+      "metrics": [
+        {
+          "label": "Mốc minh họa",
+          "target": 1,
+          "kind": "milestone",
+          "op": "gte",
+          "unit": "mốc"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-06",
+      "code": "LS-06",
+      "no": 6,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.06",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 9,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-07",
+      "code": "LS-07",
+      "no": 7,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.07",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 10,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-08",
+      "code": "LS-08",
+      "no": 8,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.08",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 11,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-09",
+      "code": "LS-09",
+      "no": 9,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.09",
+      "metrics": [
+        {
+          "label": "Mục tiêu cần xác nhận",
+          "target": null,
+          "kind": "unknown",
+          "op": "gte",
+          "unit": ""
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-10",
+      "code": "LS-10",
+      "no": 10,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.10",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 13,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-11",
+      "code": "LS-11",
+      "no": 11,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.11",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 14,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-12",
+      "code": "LS-12",
+      "no": 12,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.12",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 15,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-13",
+      "code": "LS-13",
+      "no": 13,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.13",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 16,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-14",
+      "code": "LS-14",
+      "no": 14,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.14",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 17,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-LS-15",
+      "code": "LS-15",
+      "no": 15,
+      "unitId": "LS",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 5.15",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 18,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-01",
+      "code": "TN-01",
+      "no": 1,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.01",
+      "metrics": [
+        {
+          "label": "Tỷ lệ hoàn thành minh họa",
+          "target": 95,
+          "kind": "percent",
+          "op": "gte",
+          "unit": "%"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-02",
+      "code": "TN-02",
+      "no": 2,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.02",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 5,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-03",
+      "code": "TN-03",
+      "no": 3,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.03",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 6,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-04",
+      "code": "TN-04",
+      "no": 4,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.04",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 7,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-05",
+      "code": "TN-05",
+      "no": 5,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.05",
+      "metrics": [
+        {
+          "label": "Mốc minh họa",
+          "target": 1,
+          "kind": "milestone",
+          "op": "gte",
+          "unit": "mốc"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-06",
+      "code": "TN-06",
+      "no": 6,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.06",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 9,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-07",
+      "code": "TN-07",
+      "no": 7,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.07",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 10,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-08",
+      "code": "TN-08",
+      "no": 8,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.08",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 11,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-09",
+      "code": "TN-09",
+      "no": 9,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.09",
+      "metrics": [
+        {
+          "label": "Mục tiêu cần xác nhận",
+          "target": null,
+          "kind": "unknown",
+          "op": "gte",
+          "unit": ""
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-10",
+      "code": "TN-10",
+      "no": 10,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.10",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 13,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-11",
+      "code": "TN-11",
+      "no": 11,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.11",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 14,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-12",
+      "code": "TN-12",
+      "no": 12,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.12",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 15,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-13",
+      "code": "TN-13",
+      "no": 13,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.13",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 16,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-14",
+      "code": "TN-14",
+      "no": 14,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.14",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 17,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    },
+    {
+      "id": "2027-TN-15",
+      "code": "TN-15",
+      "no": 15,
+      "unitId": "TN",
+      "year": 2027,
+      "title": "Chỉ tiêu giả lập 6.15",
+      "metrics": [
+        {
+          "label": "Số mục minh họa",
+          "target": 18,
+          "kind": "count",
+          "op": "gte",
+          "unit": "mục"
+        }
+      ],
+      "sourceRow": null,
+      "active": true
+    }
+  ]
+}

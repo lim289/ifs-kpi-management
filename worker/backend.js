@@ -1,0 +1,384 @@
+// Hosted authorization is provided by Sites dispatch. Never accept actor identity from request JSON.
+const MAX_FILE=20*1024*1024, MAX_FILES=10;
+class HttpError extends Error{constructor(status,message){super(message);this.status=status;}}
+const fail=(status,message)=>{throw new HttpError(status,message)};
+const assert=(condition,status,message)=>{if(!condition)fail(status,message)};
+const iso=()=>new Date().toISOString();
+const uuid=()=>crypto.randomUUID();
+const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v);
+const validUUID=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+const clean=(x,n)=>typeof x==='string'?x.trim().slice(0,n):'';
+const email=v=>clean(v,254).toLowerCase();
+const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const admin=a=>a.role==='owner'||a.role==='dev';
+const actorLabel=a=>a.role==='owner'?'Quản trị hệ thống':a.name;
+const safeHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com"};
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...safeHeaders,'Content-Type':'application/json; charset=utf-8'}});
+const sql=(env,statement,...args)=>env.DB.prepare(statement).bind(...args);
+const rows=async(env,st,...args)=>(await sql(env,st,...args).all()).results;
+const first=(env,st,...args)=>sql(env,st,...args).first();
+const dbparse=s=>JSON.parse(s);
+const ownerEmail=env=>email(env.OWNER_EMAIL);
+const expectedDrive=env=>email(env.DRIVE_EXPECTED_EMAIL);
+const siteOrigin=env=>{const value=env.SITE_ORIGIN;assert(typeof value==='string'&&/^https:\/\/[^/]+$/.test(value),503,'Chưa cấu hình địa chỉ hệ thống.');return value;};
+function identity(req,required=true){
+ const principal=clean(req.headers.get('oai-authenticated-user-id'),256),mail=email(req.headers.get('oai-authenticated-user-email'));
+ if(!principal||!validEmail(mail)){if(required)fail(401,'Cần đăng nhập bằng tài khoản được cấp quyền.');return null;}
+ return {principal,email:mail};
+}
+function postGuard(req){
+ assert(req.headers.get('Origin')===new URL(req.url).origin,403,'Yêu cầu phải đến từ chính website.');
+}
+async function input(req){
+ const n=Number(req.headers.get('Content-Length')||0);assert(n<=200000,413,'Nội dung quá lớn');
+ const t=await req.text();assert(t.length<=200000,413,'Nội dung quá lớn');
+ let d;try{d=JSON.parse(t)}catch{fail(400,'JSON không hợp lệ')};assert(d&&typeof d==='object'&&!Array.isArray(d),400,'Dữ liệu không hợp lệ');return d;
+}
+async function getMeta(env){return await first(env,'SELECT rev,initialized FROM app_meta WHERE id=1')||{rev:0,initialized:0};}
+const mapAccount=a=>({id:a.id,role:a.role,name:a.name,unitId:a.unit_id,active:!!a.active,email:a.auth_kind==='local'?null:a.email,username:a.username||null,authKind:a.auth_kind||'site',linked:!!a.principal});
+async function getActor(env,who){
+ const a=await first(env,"SELECT * FROM accounts WHERE email=? AND principal=? AND active=1 AND auth_kind='site'",who.email,who.principal);
+ assert(a,403,'Tài khoản chưa được cấp quyền, chưa kích hoạt hoặc đã khóa.');
+ if(a.role==='owner')assert(who.email===ownerEmail(env),403,'Owner không hợp lệ.');
+ return a;
+}
+function auditStmt(env,a,action,detail){return sql(env,'INSERT INTO audit(id,actor_id,actor_label,action,detail,created_at) VALUES(?,?,?,?,?,?)',uuid(),a.id,actorLabel(a),action,typeof detail==='string'?detail:JSON.stringify(detail),iso());}
+async function commit(env,rev,stmts){
+ try{return await env.DB.batch([sql(env,'UPDATE app_meta SET rev=CASE WHEN rev=? THEN rev+1 ELSE NULL END WHERE id=1',rev),...stmts]);}
+ catch(e){if(String(e?.message).includes('NOT NULL constraint failed: app_meta.rev'))fail(409,'Dữ liệu vừa được cập nhật ở nơi khác. Tải lại và thử lại.');if(/UNIQUE constraint failed/.test(String(e?.message)))fail(409,'Dữ liệu đã tồn tại hoặc bị cập nhật đồng thời.');throw e;}
+}
+async function init(env,who,catalog){
+ assert(who.email===ownerEmail(env),403,'Chỉ tài khoản Owner được khởi tạo.');
+ // An explicit POST by the verified Owner seeds only the canonical catalog; no sample progress.
+ await sql(env,'INSERT OR IGNORE INTO app_meta(id,rev,initialized) VALUES(1,0,0)').run();
+ const meta=await getMeta(env);
+ if(meta.initialized)return;
+ const owner={id:uuid(),name:'Chủ sở hữu',role:'owner'};
+ const st=[...catalog.units.map(u=>sql(env,'INSERT INTO units(id,data) VALUES(?,?)',u.id,JSON.stringify(u))),sql(env,'INSERT INTO years(year,locked) VALUES(?,0)',catalog.year),
+ ...catalog.kpis.map(k=>sql(env,'INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) VALUES(?,?,?,?,?,?,?,?,?)',k.id,k.unitId,k.year,k.code,k.no,k.title,JSON.stringify(k.metrics),1,k.sourceRow)),
+ sql(env,'INSERT INTO accounts(id,email,principal,role,unit_id,name,active,created_at) VALUES(?,?,?,?,?,?,1,?)',owner.id,who.email,who.principal,'owner',null,owner.name,iso()),
+ sql(env,'UPDATE app_meta SET initialized=1 WHERE id=1'),auditStmt(env,owner,'Khởi tạo hệ thống','77 KPI năm 2027; kết quả trống')];
+ await commit(env,meta.rev,st);
+}
+async function activate(env,who){
+ const a=await first(env,"SELECT * FROM accounts WHERE email=? AND active=1 AND auth_kind='site'",who.email);assert(a,403,'Email chưa được cấp tài khoản trong IFS KPI.');
+ if(a.role==='owner')assert(who.email===ownerEmail(env),403,'Owner không hợp lệ');
+ if(a.principal){assert(a.principal===who.principal,403,'Danh tính không khớp tài khoản đã kích hoạt.');return;}
+ const meta=await getMeta(env);
+ await commit(env,meta.rev,[sql(env,'UPDATE accounts SET principal=? WHERE id=? AND principal IS NULL AND active=1',who.principal,a.id),auditStmt(env,a,'Kích hoạt tài khoản','Đăng nhập và gắn danh tính đã xác thực')]);
+}
+function kpiMap(k){return{id:k.id,unitId:k.unit_id,year:k.year,code:k.code,no:k.no,title:k.title,metrics:dbparse(k.metrics),active:!!k.active,sourceRow:k.source_row};}
+async function state(env,a){
+ const unit=a.role==='unit'?a.unit_id:null;
+ const visible=admin(a)?'':' WHERE k.active=1';
+ const evidenceWhere=unit?" WHERE k.unit_id=? AND k.active=1 AND e.state='committed'":(admin(a)?" WHERE e.state='committed'":" WHERE k.active=1 AND e.state='committed'");
+ const q=await env.DB.batch([
+ sql(env,'SELECT data FROM units'),
+ sql(env,'SELECT year,locked FROM years ORDER BY year'),
+ sql(env,'SELECT k.* FROM kpis k'+visible+' ORDER BY k.year,k.unit_id,k.no'),
+ sql(env,'SELECT r.* FROM reports r JOIN kpis k ON k.id=r.kpi_id'+visible+' ORDER BY r.created_at,r.rowid'),
+ sql(env,'SELECT e.id,e.report_id,e.name,e.size,e.mime FROM evidence e JOIN kpis k ON k.id=e.kpi_id'+evidenceWhere+' ORDER BY e.created_at',...(unit?[unit]:[])),
+ sql(env,'SELECT r.* FROM reviews r JOIN kpis k ON k.id=r.kpi_id'+visible+' ORDER BY r.created_at,r.rowid'),
+ admin(a)?sql(env,"SELECT a.*,lc.username FROM accounts a LEFT JOIN local_credentials lc ON lc.account_id=a.id"+(a.role==='dev'?" WHERE a.role<>'owner'":'')+' ORDER BY a.created_at'):sql(env,'SELECT a.*,lc.username FROM accounts a LEFT JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=?',a.id),
+ admin(a)?sql(env,'SELECT * FROM audit ORDER BY created_at DESC,rowid DESC LIMIT 1000'):sql(env,'SELECT * FROM audit WHERE 0'),
+ sql(env,'SELECT rev FROM app_meta WHERE id=1'),
+ sql(env,'SELECT google_email,connected_at,root_id FROM drive_config WHERE id=1')
+ ]);
+ const [units,years,kpis,reports,files,reviews,accounts,audit,meta,dc]=q.map(x=>x.results);
+ const fileMap=new Map;for(const f of files){if(!fileMap.has(f.report_id))fileMap.set(f.report_id,[]);fileMap.get(f.report_id).push({id:f.id,name:f.name,size:f.size,type:f.mime});}
+ return {actor:mapAccount(a),units:units.map(x=>dbparse(x.data)),years:Object.fromEntries(years.map(y=>[y.year,{locked:!!y.locked}])),kpis:kpis.map(kpiMap),reports:reports.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,metrics:dbparse(r.metrics),values:dbparse(r.vals),notes:r.notes,date:r.report_date,createdAt:r.created_at,files:fileMap.get(r.id)||[]})),reviews:reviews.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,type:r.type,message:r.message,status:r.status,createdAt:r.created_at})),accounts:accounts.map(mapAccount),audit:audit.reverse().map(r=>({id:r.id,actor:r.actor_label,action:r.action,detail:r.detail,createdAt:r.created_at})),rev:meta[0].rev,drive:{connected:!!dc[0]?.google_email,configured:!!dc.length,expectedEmail:expectedDrive(env),...(a.role==='owner'?{callbackUrl:siteOrigin(env)+'/api/drive/callback',email:dc[0]?.google_email||null,connectedAt:dc[0]?.connected_at||null,rootId:dc[0]?.root_id||null}:{} )}};
+}
+async function writableKpi(env,id,a,role){
+ assert(validId(id),400,'Mã KPI không hợp lệ');
+ const k=await first(env,'SELECT k.*, y.locked FROM kpis k JOIN years y ON y.year=k.year WHERE k.id=?',id);
+ assert(k,404,'Không tìm thấy KPI');
+ assert(!k.locked,409,'Năm KPI đã khóa.');
+ if(role==='reporter')assert(k.active&&(a.role==='unit'?a.unit_id===k.unit_id:['owner','dev','institute'].includes(a.role)),403,'Không có quyền cập nhật KPI này.');
+ if(role==='reviewer')assert(['owner','dev','institute'].includes(a.role)&&k.active,403,'Chỉ Owner, Dev hoặc Viện được nhận xét KPI đang hoạt động.');
+ if(role==='admin')assert(admin(a),403,'Chỉ Dev/Owner được quản trị KPI.');
+ return k;
+}
+function metricsCheck(metrics){
+ assert(Array.isArray(metrics)&&metrics.length>0&&metrics.length<=12,400,'Cần 1–12 tiêu chí.');
+ return metrics.map(m=>{
+  assert(m&&typeof m==='object',400,'Tiêu chí không hợp lệ');
+  const label=clean(m.label,300),unit=clean(m.unit,80),kind=m.kind,op=m.op,target=m.target;
+  assert(label&&['count','percent','money','milestone','unknown'].includes(kind)&&['gte','gt','lte','lt','eq'].includes(op),400,'Tiêu chí không hợp lệ');
+  assert(target===null||typeof target==='number'&&Number.isFinite(target)&&target>=0&&target<=1e15,400,'Mục tiêu không hợp lệ');
+  assert(kind!=='percent'||target===null||target<=100,400,'Tỷ lệ phải từ 0 đến 100');
+  assert(kind!=='milestone'||target===null||[0,1].includes(target),400,'Mốc phải bằng 0 hoặc 1');
+  return {label,kind,op,target,unit};
+ });
+}
+function valuesCheck(metrics,vals){assert(Array.isArray(vals)&&vals.length===metrics.length,400,'Sai số lượng tiêu chí');for(let i=0;i<metrics.length;i++){const v=vals[i],m=metrics[i];assert(v===null||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e15,400,'Giá trị không hợp lệ');if(v===null)continue;assert(m.kind!=='percent'||v<=100,400,'Tỷ lệ không được vượt 100%');assert(m.kind!=='milestone'||[0,1].includes(v),400,'Mốc chỉ nhận 0/1');if(m.kind==='count')assert(Number.isInteger(v),400,'Số lượng phải là số nguyên');}}
+function dateCheck(date,year){assert(typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number(date.slice(0,4))===year,400,'Ngày báo cáo phải thuộc năm KPI.');const d=new Date(date+'T00:00:00Z');assert(!isNaN(d)&&d.toISOString().slice(0,10)===date,400,'Ngày không hợp lệ');}
+async function mutate(env,a,d){
+ const meta=await getMeta(env);const rev=meta.rev;const action=d.action;
+ // Read the account again after rev snapshot; commit guard rejects any concurrent role/year change.
+ const live=await first(env,'SELECT * FROM accounts WHERE id=? AND active=1',a.id);assert(live&&live.principal===a.principal&&live.role===a.role,403,'Quyền tài khoản đã thay đổi.');
+ let st=[],label='',detail='',credential=null;
+ if(action==='report'){
+  const k=await writableKpi(env,d.kpiId,a,'reporter');assert(validUUID(d.id),400,'Mã lần nộp không hợp lệ');
+  const existing=await first(env,'SELECT id,kpi_id,actor_id FROM reports WHERE id=?',d.id);if(existing){assert(existing.actor_id===a.id&&existing.kpi_id===k.id,409,'Mã lần nộp không hợp lệ');return {id:d.id,duplicate:true};}
+  const metrics=dbparse(k.metrics);valuesCheck(metrics,d.values);dateCheck(d.date,k.year);
+  const notes=clean(d.notes,12000);const ids=d.fileIds||[];assert(Array.isArray(ids)&&ids.length<=MAX_FILES&&new Set(ids).size===ids.length&&ids.every(validUUID),400,'Danh sách minh chứng không hợp lệ');
+  const fs=await rows(env,"SELECT * FROM evidence WHERE report_id=? AND actor_id=? AND kpi_id=? AND state='uploaded'",d.id,a.id,k.id);
+  assert(fs.length===ids.length&&ids.every(id=>fs.some(f=>f.id===id)),409,'Tệp chưa tải xong hoặc không thuộc lần nộp này.');
+  assert(d.values.some(v=>v!==null)||notes||fs.length,400,'Nhập kết quả, ghi chú hoặc minh chứng.');
+  st=[sql(env,'INSERT INTO reports(id,kpi_id,actor_id,actor_label,metrics,vals,notes,report_date,created_at) VALUES(?,?,?,?,?,?,?,?,?)',d.id,k.id,a.id,actorLabel(a),k.metrics,JSON.stringify(d.values),notes,d.date,iso()),
+  sql(env,"UPDATE evidence SET state='committed' WHERE report_id=? AND actor_id=? AND kpi_id=? AND state='uploaded'",d.id,a.id,k.id),
+  sql(env,"UPDATE reviews SET status='responded' WHERE kpi_id=? AND type='request' AND status='open'",k.id)];
+  label='Cập nhật KPI';detail={kpi:k.code,year:k.year,revision:d.id,files:ids.length};
+ }else if(action==='review'){
+  const k=await writableKpi(env,d.kpiId,a,'reviewer');assert(['comment','request'].includes(d.type),400,'Loại nhận xét không hợp lệ');const msg=clean(d.message,12000);assert(msg,400,'Nhập nội dung nhận xét');
+  assert(validUUID(d.id),400,'Mã thao tác không hợp lệ');const prior=await first(env,'SELECT * FROM reviews WHERE id=?',d.id);if(prior){assert(prior.actor_id===a.id&&prior.kpi_id===k.id,409,'Nhận xét đã tồn tại');return {duplicate:true};}
+  st=[sql(env,'INSERT INTO reviews(id,kpi_id,actor_id,actor_label,type,message,status,created_at) VALUES(?,?,?,?,?,?,?,?)',d.id,k.id,a.id,actorLabel(a),d.type,msg,d.type==='request'?'open':'posted',iso())];label=d.type==='request'?'Yêu cầu bổ sung':'Nhận xét';detail=k.code+' • '+k.year;
+ }else if(action==='resolve'){
+  const k=await writableKpi(env,d.kpiId,a,'reviewer');const r=await first(env,'SELECT * FROM reviews WHERE id=? AND kpi_id=?',d.id,k.id);assert(r?.type==='request',404,'Không tìm thấy yêu cầu');if(r.status==='resolved')return{duplicate:true};st=[sql(env,"UPDATE reviews SET status='resolved',resolved_at=?,resolved_by=? WHERE id=?",iso(),a.id,r.id)];label='Đóng yêu cầu';detail={kpi:k.code,reviewId:r.id};
+ }else{
+  assert(admin(a),403,'Chỉ Dev/Owner được thực hiện thao tác quản trị.');
+  if(action==='create-account'){
+   const name=clean(d.name,150),role=d.role;assert(name,400,'Nhập tên hiển thị.');assert(['unit','institute','dev'].includes(role)&&(role!=='dev'||a.role==='owner'),403,'Không được cấp vai trò này.');
+   const uid=role==='unit'?d.unitId:null;assert(role!=='unit'||!!await first(env,'SELECT id FROM units WHERE id=?',uid),400,'Đơn vị không hợp lệ.');
+   const id=uuid();
+   if(d.username!==undefined){
+    const username=normalizeUsername(d.username);assert(validUsername(username),400,'Tên đăng nhập gồm 3–40 ký tự a-z, 0-9, dấu chấm, gạch dưới hoặc gạch ngang.');
+    const password=random(),mac=await passwordMac(env,username,password);
+    st=[sql(env,"INSERT INTO accounts(id,email,principal,role,unit_id,name,active,created_at,auth_kind) VALUES(?,?,?,?,?,?,1,?,'local')",id,'local-'+id+'@accounts.invalid','local:'+id,role,uid,name,iso()),sql(env,'INSERT INTO local_credentials(account_id,username,password_mac,created_at,changed_at) VALUES(?,?,?,?,?)',id,username,mac,iso(),iso())];
+    credential={username,password};label='Cấp tài khoản';detail={username,role,unitId:uid};
+   }else{
+    const mail=email(d.email);assert(validEmail(mail)&&mail!==ownerEmail(env)&&!mail.endsWith('@accounts.invalid'),400,'Email không hợp lệ hoặc được bảo vệ.');
+    st=[sql(env,'INSERT INTO accounts(id,email,principal,role,unit_id,name,active,created_at) VALUES(?,?,NULL,?,?,?,?,?)',id,mail,role,uid,name,1,iso())];label='Cấp tài khoản';detail={email:mail,role,unitId:uid};
+   }
+  }else if(action==='toggle-account'||action==='reset-password'){
+   const target=await first(env,'SELECT a.*,lc.username FROM accounts a LEFT JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=?',d.id);assert(target&&target.role!=='owner'&&target.id!==a.id&&(target.role!=='dev'||a.role==='owner'),403,'Không được thay đổi tài khoản này.');
+   if(action==='reset-password'){
+    assert(target.auth_kind==='local'&&target.username,400,'Chỉ đặt lại mật khẩu cho tài khoản tên đăng nhập.');
+    const password=random(),mac=await passwordMac(env,target.username,password);
+    st=[sql(env,'UPDATE local_credentials SET password_mac=?,changed_at=? WHERE account_id=?',mac,iso(),target.id),sql(env,'DELETE FROM local_sessions WHERE account_id=?',target.id)];
+    credential={username:target.username,password};label='Đặt lại mật khẩu';
+   }else{st=[sql(env,'UPDATE accounts SET active=? WHERE id=?',target.active?0:1,target.id),sql(env,'DELETE FROM local_sessions WHERE account_id=?',target.id)];label=target.active?'Khóa tài khoản':'Mở tài khoản';}
+   detail=target.username?{username:target.username}:{email:target.email};
+  }else if(action==='save-kpi'){
+   const title=clean(d.title,4000),metrics=metricsCheck(d.metrics);assert(title,400,'Nhập tên chỉ tiêu.');
+   if(d.id){const k=await writableKpi(env,d.id,a,'admin');const old=dbparse(k.metrics),r=await first(env,'SELECT id FROM reports WHERE kpi_id=? LIMIT 1',k.id);if(r)assert(metrics.length===old.length&&metrics.every((m,i)=>m.kind===old[i].kind&&m.unit===old[i].unit&&m.label===old[i].label),409,'KPI đã có báo cáo: không đổi cấu trúc hoặc ý nghĩa tiêu chí.');
+    st=[sql(env,'UPDATE kpis SET title=?,metrics=? WHERE id=?',title,JSON.stringify(metrics),k.id)];label='Sửa KPI';detail={id:k.id,before:{title:k.title,metrics:old},after:{title,metrics}};
+   }else{const y=await first(env,'SELECT * FROM years WHERE year=?',d.year);assert(y&&!y.locked,409,'Năm không tồn tại hoặc đã khóa');assert(await first(env,'SELECT id FROM units WHERE id=?',d.unitId),400,'Đơn vị không hợp lệ');const n=await first(env,'SELECT coalesce(max(no),0)+1 AS n FROM kpis WHERE year=? AND unit_id=?',d.year,d.unitId);const code=d.unitId+'-'+String(n.n).padStart(2,'0'),id=d.year+'-'+code;
+    st=[sql(env,'INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) VALUES(?,?,?,?,?,?,?,1,NULL)',id,d.unitId,d.year,code,n.n,title,JSON.stringify(metrics))];label='Tạo KPI';detail={id,title};
+   }
+  }else if(action==='archive-kpi'){
+   const k=await writableKpi(env,d.id,a,'admin');st=[sql(env,'UPDATE kpis SET active=? WHERE id=?',k.active?0:1,k.id)];label=k.active?'Lưu trữ KPI':'Khôi phục KPI';detail={id:k.id,title:k.title};
+  }else if(action==='lock-year'){
+   const y=await first(env,'SELECT * FROM years WHERE year=?',d.year);assert(y,404,'Không có năm KPI');st=[sql(env,'UPDATE years SET locked=? WHERE year=?',y.locked?0:1,y.year)];label=y.locked?'Mở khóa năm':'Khóa năm';detail=String(y.year);
+  }else if(action==='clone-year'){
+   const from=Number(d.from),to=Number(d.to);assert(Number.isInteger(to)&&to>=2020&&to<=2100&&from!==to,400,'Năm mới không hợp lệ');assert(await first(env,'SELECT year FROM years WHERE year=?',from),404,'Không có năm nguồn');assert(!await first(env,'SELECT year FROM years WHERE year=?',to),409,'Năm đã tồn tại');
+   st=[sql(env,'INSERT INTO years(year,locked) VALUES(?,0)',to),sql(env,"INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) SELECT CAST(? AS TEXT)||'-'||code,unit_id,?,code,no,title,metrics,1,NULL FROM kpis WHERE year=? AND active=1",to,to,from)];label='Sao chép năm KPI';detail=from+' → '+to;
+  }else fail(400,'Thao tác không được hỗ trợ');
+ }
+ await commit(env,rev,[...st,auditStmt(env,a,label,detail)]);return{ok:true,...(credential?{credential}:{})};
+}
+const enc=new TextEncoder(),dec=new TextDecoder();
+function b64(bytes){let s='';for(const x of bytes)s+=String.fromCharCode(x);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function unb64(s){return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));}
+const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
+const sha=async x=>b64(new Uint8Array(await crypto.subtle.digest('SHA-256',typeof x==='string'?enc.encode(x):x)));
+const normalizeUsername=v=>clean(v,100).toLowerCase();
+const validUsername=v=>/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(v);
+const SESSION_AGE=43200;
+const sessionCookie=(token,maxAge=SESSION_AGE)=>'ifs_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+maxAge;
+function cookieToken(req){const m=(req.headers.get('Cookie')||'').match(/(?:^|;\s*)ifs_session=([^;]*)/);return m?m[1]:null;}
+async function passwordMac(env,username,password){
+ let raw;try{raw=unb64(env.LOCAL_AUTH_KEY||'')}catch{}
+ assert(raw?.length===32,503,'Đăng nhập tên tài khoản chưa được cấu hình.');
+ const key=await crypto.subtle.importKey('raw',raw,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return b64(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('ifs-local-v1\n'+username+'\n'+password))));
+}
+function sameMac(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;}
+async function throttle(env,key,bucket,limit){
+ const hit=await first(env,'INSERT INTO login_throttle(key,bucket,attempts) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN bucket=excluded.bucket THEN attempts+1 ELSE 1 END,bucket=excluded.bucket RETURNING attempts',key,bucket);
+ assert(hit.attempts<=limit,429,'Quá nhiều lần đăng nhập. Vui lòng thử lại sau 15 phút.');
+}
+async function login(req,env){
+ const d=await input(req),username=normalizeUsername(d.username),password=typeof d.password==='string'?d.password:'';
+ assert(validUsername(username)&&password.length<=128,401,'Tên đăng nhập hoặc mật khẩu không đúng.');
+ const bucket=Math.floor(Date.now()/900000);
+ await throttle(env,'ip:'+await sha(req.headers.get('CF-Connecting-IP')||'unknown'),bucket,40);
+ await throttle(env,'user:'+await sha(username),bucket,6);
+ await sql(env,'DELETE FROM login_throttle WHERE bucket<?',bucket-1).run();
+ const ac=await first(env,"SELECT a.*,lc.password_mac FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE lc.username=? AND a.auth_kind='local'",username);
+ const mac=await passwordMac(env,username,password);
+ assert(ac&&sameMac(ac.password_mac,mac)&&ac.active,401,'Tên đăng nhập hoặc mật khẩu không đúng.');
+ const token=random(),hash=await sha(token),now=Math.floor(Date.now()/1000);
+ const result=await sql(env,'INSERT INTO local_sessions(token_hash,account_id,expires_at,created_at) SELECT ?,a.id,?,? FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=? AND a.active=1 AND lc.password_mac=?',hash,now+SESSION_AGE,iso(),ac.id,mac).run();
+ assert(result.meta?.changes===1,401,'Tên đăng nhập hoặc mật khẩu không đúng.');
+ await sql(env,'DELETE FROM local_sessions WHERE expires_at<=?',now).run();
+ const previous=cookieToken(req);if(previous)await sql(env,'DELETE FROM local_sessions WHERE token_hash=?',await sha(previous)).run();
+ const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie(token));return r;
+}
+async function localActor(req,env){
+ const token=cookieToken(req);if(!token||!/^[-_a-zA-Z0-9]{43}$/.test(token))return null;
+ return await first(env,"SELECT a.*,lc.username FROM local_sessions ls JOIN accounts a ON a.id=ls.account_id JOIN local_credentials lc ON lc.account_id=a.id WHERE ls.token_hash=? AND ls.expires_at>? AND a.active=1 AND a.auth_kind='local'",await sha(token),Math.floor(Date.now()/1000));
+}
+async function logout(req,env){
+ const token=cookieToken(req);if(token)await sql(env,'DELETE FROM local_sessions WHERE token_hash=?',await sha(token)).run();
+ const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie('',0));return r;
+}
+async function encryptionKey(env){assert(typeof env.DRIVE_TOKEN_KEY==='string',503,'Khóa bảo mật Drive chưa được thiết lập.');let raw;try{raw=unb64(env.DRIVE_TOKEN_KEY)}catch{fail(503,'Khóa bảo mật Drive không hợp lệ.');}assert(raw.length===32,503,'Khóa bảo mật Drive không hợp lệ.');return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);}
+async function encrypt(env,text){const iv=crypto.getRandomValues(new Uint8Array(12));return b64(iv)+'.'+b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await encryptionKey(env),enc.encode(text))));}
+async function decrypt(env,data){const [iv,ct]=String(data).split('.');try{return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv)},await encryptionKey(env),unb64(ct)));}catch{fail(503,'Không đọc được cấu hình bảo mật Drive; liên hệ Owner.');}}
+async function config(env){return first(env,'SELECT * FROM drive_config WHERE id=1');}
+function ownerOnly(a){assert(a.role==='owner',403,'Chỉ Owner được kết nối hoặc kiểm tra Drive.');}
+async function saveDriveConfig(env,a,d){
+ ownerOnly(a);const c=await config(env);assert(!c?.refresh_enc,409,'Drive đã kết nối. Không thay OAuth client vì các minh chứng cũ có thể mất quyền truy cập.');
+ const ci=clean(d.clientId,300),cs=clean(d.clientSecret,500);assert(/^[a-zA-Z0-9_.-]+\.apps\.googleusercontent\.com$/.test(ci)&&cs.length>=10,400,'OAuth Client ID hoặc Client Secret không hợp lệ.');
+ const secret=await encrypt(env,cs),meta=await getMeta(env);
+ await commit(env,meta.rev,[sql(env,'INSERT INTO drive_config(id,client_id,client_secret_enc) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET client_id=excluded.client_id,client_secret_enc=excluded.client_secret_enc',ci,secret),auditStmt(env,a,'Cấu hình OAuth Drive','OAuth client đã được mã hóa')]);
+}
+async function oauthStart(env,a){
+ ownerOnly(a);assert(validEmail(expectedDrive(env)),503,'Chưa cấu hình email Drive TUAF');const c=await config(env);assert(c,409,'Cần cấu hình OAuth Client ID và Client Secret trước.');
+ const state=random(),verifier=random(),stateHash=await sha(state),challenge=await sha(verifier);
+ await env.DB.batch([sql(env,'DELETE FROM oauth_states WHERE expires_at<?',Date.now()),sql(env,'INSERT INTO oauth_states(state_hash,principal,verifier_enc,expires_at) VALUES(?,?,?,?)',stateHash,a.principal,await encrypt(env,verifier),Date.now()+600000)]);
+ const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');for(const [k,v]of Object.entries({client_id:c.client_id,redirect_uri:siteOrigin(env)+'/api/drive/callback',response_type:'code',scope:'openid email https://www.googleapis.com/auth/drive.file',access_type:'offline',prompt:'consent',login_hint:expectedDrive(env),state,code_challenge:challenge,code_challenge_method:'S256'}))u.searchParams.set(k,v);
+ return {url:u.href};
+}
+async function tokenRequest(body){
+ let r;try{r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});}catch{fail(502,'Không kết nối được máy chủ xác thực Google.');}
+ let d={};try{d=await r.json();}catch{}
+ assert(r.ok&&typeof d.access_token==='string',502,'Google từ chối token hoặc quyền đã hết hạn. Owner cần cấp quyền lại.');return d;
+}
+async function accessToken(env,c){
+ assert(validEmail(expectedDrive(env))&&c?.google_email===expectedDrive(env)&&c.refresh_enc,503,'Drive TUAF chưa được kết nối. Chưa thể nộp tệp minh chứng.');
+ const t=await tokenRequest({client_id:c.client_id,client_secret:await decrypt(env,c.client_secret_enc),refresh_token:await decrypt(env,c.refresh_enc),grant_type:'refresh_token'});return t.access_token;
+}
+async function driveFetch(token,path,init={},allow404=false){
+ const r=await fetch('https://www.googleapis.com/drive/v3'+path,{...init,headers:{Authorization:'Bearer '+token,...init.headers}});
+ if(allow404&&r.status===404)return null;
+ if(!r.ok)fail(r.status===429?429:502,'Google Drive từ chối thao tác ('+r.status+'). Có thể do quyền, dung lượng hoặc kết nối.');
+ return r;
+}
+async function generateDriveId(token){const d=await (await driveFetch(token,'/files/generateIds?count=1&space=drive')).json();assert(Array.isArray(d.ids)&&d.ids.length===1,502,'Không tạo được mã tệp Drive.');return d.ids[0];}
+const driveID=id=>encodeURIComponent(id);
+async function driveInfo(token,id){return (await driveFetch(token,'/files/'+driveID(id)+'?fields=id,name,mimeType,parents,trashed,size,md5Checksum,appProperties',{},true))?.json()||null;}
+async function ensureFolder(env,token,pathKey,name,parent=null){
+ let row=await first(env,'SELECT drive_id FROM drive_folders WHERE path_key=?',pathKey);
+ if(!row){const id=await generateDriveId(token);await sql(env,'INSERT OR IGNORE INTO drive_folders(path_key,drive_id) VALUES(?,?)',pathKey,id).run();row=await first(env,'SELECT drive_id FROM drive_folders WHERE path_key=?',pathKey);}
+ const id=row.drive_id;let f=await driveInfo(token,id);
+ if(!f){const metadata={id,name,mimeType:'application/vnd.google-apps.folder',appProperties:{ifsPath:pathKey}};if(parent)metadata.parents=[parent];
+  const r=await fetch('https://www.googleapis.com/drive/v3/files?fields=id,name,mimeType,parents,trashed,appProperties',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(metadata)});
+  if(r.ok)f=await r.json();else if(r.status===409)f=await driveInfo(token,id);else fail(502,'Không tạo được thư mục minh chứng trên Drive ('+r.status+').');
+ }
+ assert(f&&f.id===id&&!f.trashed&&f.mimeType==='application/vnd.google-apps.folder'&&f.appProperties?.ifsPath===pathKey&&(!parent||f.parents?.includes(parent)),409,'Thư mục minh chứng đã bị di chuyển hoặc thay đổi. Owner cần kiểm tra Drive.');
+ return id;
+}
+async function oauthCallback(req,env,who){
+ const a=await getActor(env,who);ownerOnly(a);const p=new URL(req.url).searchParams;
+ assert(!p.get('error'),400,'Google chưa cấp quyền Drive. Vui lòng quay lại hệ thống.');
+ const s=p.get('state'),code=p.get('code');assert(s&&code&&s.length<150&&code.length<3000,400,'Thiếu mã xác thực Google.');
+ const stateHash=await sha(s),row=await first(env,'SELECT * FROM oauth_states WHERE state_hash=?',stateHash);
+ assert(row&&row.principal===a.principal&&row.expires_at>Date.now(),400,'Phiên cấp quyền hết hạn hoặc không đúng Owner.');
+ const consumed=await sql(env,'DELETE FROM oauth_states WHERE state_hash=? AND principal=? AND expires_at>?',stateHash,a.principal,Date.now()).run();assert(consumed.meta.changes===1,409,'Phiên cấp quyền đã được sử dụng.');
+ const c=await config(env);assert(c,409,'Chưa có cấu hình OAuth');
+ const t=await tokenRequest({code,client_id:c.client_id,client_secret:await decrypt(env,c.client_secret_enc),redirect_uri:siteOrigin(env)+'/api/drive/callback',code_verifier:await decrypt(env,row.verifier_enc),grant_type:'authorization_code'});
+ const ur=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+t.access_token}});assert(ur.ok,502,'Không xác minh được tài khoản Google');const user=await ur.json();
+ assert(user.email_verified===true&&email(user.email)===expectedDrive(env),403,'Tài khoản Google không đúng. Phải cấp quyền bằng '+expectedDrive(env)+'. Không lưu token.');
+ assert((t.scope||'').split(' ').includes('https://www.googleapis.com/auth/drive.file'),403,'Google chưa cấp quyền tạo tệp Drive.');
+ assert(t.refresh_token||c.refresh_enc,400,'Google chưa cấp refresh token. Vui lòng cấp lại quyền offline.');
+ const root=await ensureFolder(env,t.access_token,'root','IFS - KPI');
+ const meta=await getMeta(env);await commit(env,meta.rev,[sql(env,'UPDATE drive_config SET refresh_enc=?,google_email=?,root_id=?,connected_at=? WHERE id=1',t.refresh_token?await encrypt(env,t.refresh_token):c.refresh_enc,expectedDrive(env),root,iso()),auditStmt(env,a,'Kết nối Drive TUAF','Đã xác minh email và tạo thư mục gốc IFS - KPI')]);
+ return new Response(null,{status:303,headers:{...safeHeaders,Location:'/?drive=connected'}});
+}
+async function driveHealth(env,a){
+ ownerOnly(a);const c=await config(env),token=await accessToken(env,c);
+ const about=await (await driveFetch(token,'/about?fields=user(emailAddress),storageQuota')).json();
+ assert(email(about.user?.emailAddress)===expectedDrive(env),409,'Tài khoản lưu trữ Google không đúng');
+ const root=await driveInfo(token,c.root_id);assert(root&&!root.trashed&&root.mimeType==='application/vnd.google-apps.folder',409,'Không tìm thấy thư mục gốc IFS - KPI.');
+ return{email:expectedDrive(env),rootId:c.root_id,storageQuota:about.storageQuota||{},checkedAt:iso()};
+}
+const safeFileName=n=>clean(n,180).replace(/[\x00-\x1f\x7f/\\]/g,'_')||'minh-chung';
+async function upload(req,env,a){
+ const len=Number(req.headers.get('Content-Length')||0);assert(len<=MAX_FILE+250000,413,'Tệp vượt quá giới hạn 20 MB.');
+ const form=await req.formData(),id=form.get('id'),reportId=form.get('reportId'),kpiId=form.get('kpiId'),file=form.get('file');
+ assert(validUUID(id)&&validUUID(reportId)&&validId(kpiId)&&file instanceof File&&file.size>0&&file.size<=MAX_FILE,400,'Tệp hoặc mã lần nộp không hợp lệ (tối đa 20 MB).');
+ const k=await writableKpi(env,kpiId,a,'reporter'),c=await config(env),token=await accessToken(env,c);
+ assert(!await first(env,'SELECT id FROM reports WHERE id=?',reportId),409,'Lần nộp đã hoàn thành; không được thêm tệp trực tiếp.');
+ const name=safeFileName(file.name),mime=/^[a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+$/.test(file.type)?file.type:'application/octet-stream';
+ const hash=await sha(await file.arrayBuffer());let e=await first(env,'SELECT * FROM evidence WHERE id=?',id);
+ if(!e){
+  const n=await first(env,'SELECT count(*) AS n FROM evidence WHERE report_id=? AND actor_id=? AND kpi_id=?',reportId,a.id,k.id);assert(n.n<MAX_FILES,413,'Tối đa 10 tệp mỗi lần nộp.');
+  const driveId=await generateDriveId(token);
+  await sql(env,"INSERT OR IGNORE INTO evidence(id,report_id,kpi_id,actor_id,name,size,mime,sha256,drive_id,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,'pending',?)",id,reportId,k.id,a.id,name,file.size,mime,hash,driveId,iso()).run();
+  e=await first(env,'SELECT * FROM evidence WHERE id=?',id);
+ }
+ assert(e.actor_id===a.id&&e.kpi_id===k.id&&e.report_id===reportId&&e.sha256===hash&&e.size===file.size&&e.name===name,409,'Mã upload đã được dùng cho tệp khác.');
+ if(e.state==='uploaded'||e.state==='committed')return{id:e.id,name:e.name,size:e.size,type:e.mime};
+ const root=await ensureFolder(env,token,'root','IFS - KPI');assert(root===c.root_id,409,'Thư mục gốc không khớp.');
+ const fy=await ensureFolder(env,token,'year-'+k.year,String(k.year),root);
+ const u=await first(env,'SELECT data FROM units WHERE id=?',k.unit_id);
+ const fu=await ensureFolder(env,token,k.year+'-'+k.unit_id,k.unit_id+' - '+dbparse(u.data).short,fy);
+ const fk=await ensureFolder(env,token,'kpi-'+k.id,k.code,fu);
+ const fr=await ensureFolder(env,token,'report-'+reportId,reportId, fk);
+ let actual=await driveInfo(token,e.drive_id);
+ if(!actual){
+  const meta={id:e.drive_id,name:e.name,parents:[fr],appProperties:{ifsEvidence:e.id,sha256:hash}};
+  const start=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType,parents,trashed,appProperties',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':mime,'X-Upload-Content-Length':String(file.size)},body:JSON.stringify(meta)});
+  if(start.status===409)actual=await driveInfo(token,e.drive_id);
+  else{
+   assert(start.ok,502,'Không khởi tạo được tải tệp Drive ('+start.status+').');
+   const location=start.headers.get('Location');assert(location&&new URL(location).origin==='https://www.googleapis.com',502,'Google không trả về phiên tải tệp hợp lệ.');
+   const r=await fetch(location,{method:'PUT',headers:{'Content-Type':mime,'Content-Length':String(file.size)},body:file});
+   if(r.ok)actual=await r.json();else if(r.status===409)actual=await driveInfo(token,e.drive_id);else fail(502,'Tải tệp chưa hoàn tất ('+r.status+'). Bấm nộp lại để kiểm tra và tiếp tục.');
+  }
+ }
+ assert(actual&&actual.id===e.drive_id&&Number(actual.size)===file.size&&!actual.trashed&&actual.appProperties?.ifsEvidence===id&&actual.appProperties?.sha256===hash&&actual.parents?.includes(fr),409,'Không xác minh được minh chứng trên Drive.');
+ // No report is published until all uploads have been verified. Pending uploads are retained for recovery.
+ await sql(env,"UPDATE evidence SET state='uploaded' WHERE id=? AND state='pending'",id).run();
+ return{id:e.id,name:e.name,size:e.size,type:e.mime};
+}
+async function downloadEvidence(env,a,id){
+ assert(validUUID(id),400,'Mã tệp không hợp lệ.');
+ const e=await first(env,"SELECT e.*,k.unit_id FROM evidence e JOIN kpis k ON k.id=e.kpi_id JOIN reports r ON r.id=e.report_id WHERE e.id=? AND e.state='committed'",id);
+ assert(e&&(a.role!=='unit'||a.unit_id===e.unit_id),404,'Không tìm thấy tệp hoặc không có quyền.');
+ const c=await config(env),token=await accessToken(env,c);
+ const r=await driveFetch(token,'/files/'+driveID(e.drive_id)+'?alt=media');
+ return new Response(r.body,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(e.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'Content-Length':String(e.size)}});
+}
+async function api(req,env,catalog){
+ const u=new URL(req.url),path=u.pathname;
+ assert(env.DB,503,'Cơ sở dữ liệu chưa sẵn sàng.');
+ if(req.method==='POST')postGuard(req);
+ if(path==='/api/login'&&req.method==='POST')return login(req,env);
+ if(path==='/api/logout'&&req.method==='POST')return logout(req,env);
+ if(path==='/api/drive/callback'&&req.method==='GET')return oauthCallback(req,env,identity(req));
+ const hasCookie=cookieToken(req)!==null,local=hasCookie?await localActor(req,env):null,who=hasCookie?null:identity(req,false);
+ if(path==='/api/session'&&req.method==='GET'){
+  const meta=await getMeta(env);
+  assert(validEmail(ownerEmail(env)),503,'Chưa cấu hình email Owner.');
+  if(!meta.initialized)return json({initialized:false,canInitialize:!!who&&who.email===ownerEmail(env)});
+  if(local)return json({initialized:true,authorized:true,authKind:'local'});
+  if(!who)return json({initialized:true,authorized:false,localLogin:true});
+  const a=await first(env,"SELECT * FROM accounts WHERE email=? AND active=1 AND auth_kind='site'",who.email);
+  return json({initialized:true,canActivate:!!a&&!a.principal,authorized:!!a&&a.principal===who.principal&&(a.role!=='owner'||who.email===ownerEmail(env)),email:who.email,authKind:'site',localLogin:true});
+ }
+ if(path==='/api/init'&&req.method==='POST'){assert(who,401,'Cần đăng nhập Owner.');await init(env,who,catalog);return json({ok:true});}
+ if(path==='/api/activate'&&req.method==='POST'){assert(who,401,'Cần đăng nhập email đã cấp.');await activate(env,who);return json({ok:true});}
+ assert(local||who,401,'Cần đăng nhập bằng tài khoản được cấp quyền.');
+ const a=local||await getActor(env,who);
+ if(path==='/api/state'&&req.method==='GET')return json(await state(env,a));
+ if(path==='/api/mutate'&&req.method==='POST')return json(await mutate(env,a,await input(req)));
+ if(path==='/api/upload'&&req.method==='POST')return json(await upload(req,env,a));
+ if(path.startsWith('/api/evidence/')&&req.method==='GET')return downloadEvidence(env,a,path.slice('/api/evidence/'.length));
+ if(path==='/api/drive/config'&&req.method==='POST'){await saveDriveConfig(env,a,await input(req));return json({ok:true});}
+ if(path==='/api/drive/start'&&req.method==='POST')return json(await oauthStart(env,a));
+ if(path==='/api/drive/health'&&req.method==='POST')return json(await driveHealth(env,a));
+ fail(404,'Không tìm thấy API.');
+}
+export function createWorker(assets,catalog){return {async fetch(req,env){
+ const u=new URL(req.url);try{
+ if(u.pathname.startsWith('/api/'))return await api(req,env,catalog);
+ if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Phương thức không hỗ trợ'},405);
+ const asset=assets[u.pathname==='/'?'/index.html':u.pathname];if(!asset)return json({error:'Không tìm thấy trang'},404);
+ // HTML/CSS/client JS expose no KPI catalog, identities, tokens, or records.
+ return new Response(req.method==='HEAD'?null:asset.content,{headers:{...safeHeaders,'Content-Type':asset.type}});
+ }catch(e){const status=e instanceof HttpError?e.status:500;const message=e instanceof HttpError?e.message:'Lỗi máy chủ. Vui lòng thử lại hoặc báo quản trị kỹ thuật.';if(status===500)console.error('IFS KPI backend failure',e?.name||'Error');if(u.pathname==='/api/drive/callback')return new Response(message+' Quay lại trang chính để tiếp tục.',{status,headers:{...safeHeaders,'Content-Type':'text/plain; charset=utf-8'}});return json({error:message},status);}
+ }};}
+export { identity,validEmail,metricsCheck,valuesCheck,dateCheck,postGuard,MAX_FILE,MAX_FILES };
