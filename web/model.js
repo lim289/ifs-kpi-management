@@ -1,4 +1,4 @@
-export const statuses={done:'Đạt mục tiêu',work:'Đang thực hiện',none:'Chưa cập nhật',need:'Cần bổ sung'};
+export const statuses={done:'Đạt theo báo cáo',work:'Đang thực hiện',none:'Chưa cập nhật',need:'Cần bổ sung'};
 export const uid=()=>crypto.randomUUID();
 export const latest=(s,k)=>s.reports.filter(r=>r.kpiId===k.id).at(-1);
 export const reviews=(s,k)=>s.reviews.filter(r=>r.kpiId===k.id);
@@ -34,7 +34,7 @@ export function validateValues(k,values){
  for(let i=0;i<values.length;i++){
   const v=values[i],m=k.metrics[i];
   if(v===null)continue;
-  if(!isKnown(v)||v<0||(['percent','milestone'].includes(m.kind)&&v>(m.kind==='milestone'?1:100))||(m.kind==='milestone'&&!Number.isInteger(v)))throw Error('Giá trị không hợp lệ: '+m.label);
+  if(!isKnown(v)||v<0||(['percent','milestone'].includes(m.kind)&&v>(m.kind==='milestone'?1:100))||(['milestone','count'].includes(m.kind)&&!Number.isInteger(v))||v>1e15)throw Error('Giá trị không hợp lệ: '+m.label);
  }
 }
 export function addReport(s,a,k,values,notes,files,date){
@@ -81,3 +81,25 @@ export function initial(catalog,seed=true){
 
 // CSV escapes quotes and guards spreadsheets from interpreting untrusted text as formulas.
 export function encodeCsv(rows){return '\uFEFF'+rows.map(row=>row.map(value=>{let t=String(value??'');if(/^(?:[\t\r\n]|\s*[=+\-@])/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"';}).join(',')).join('\r\n');}
+
+/** Strict CSV import for future-year target templates; no formula execution. */
+export function parseTargetCsv(text,year){
+ text=String(text).replace(/^\uFEFF/,'');if(text.length>200000)throw Error('File CSV quá lớn.');
+ const rows=[];let row=[],field='',quoted=false,closed=false;
+ const sep=text.split(/\r?\n/,1)[0].includes(';')?';':',';
+ const push=()=>{row.push(field);field='';closed=false;};
+ for(let i=0;i<text.length;i++){const c=text[i];
+  if(quoted){if(c==='"'){if(text[i+1]==='"'){field+='"';i++;}else{quoted=false;closed=true;}}else field+=c;continue;}
+  if(c===sep){push();continue;}
+  if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;push();if(row.some(x=>x!==''))rows.push(row);row=[];continue;}
+  if(closed)throw Error('CSV có ký tự sau dấu ngoặc kép.');
+  if(c==='"'){if(field!=='')throw Error('CSV có dấu ngoặc kép không hợp lệ.');quoted=true;}else field+=c;
+ }
+ if(quoted)throw Error('CSV chưa đóng ngoặc kép.');push();if(row.some(x=>x!==''))rows.push(row);
+ const header=rows.shift();if(!header||header.join(',')!=='Nam,MaKPI,TieuChi,MucTieu,Nhan')throw Error('Sai mẫu CSV. Hãy xuất mẫu từ hệ thống.');
+ return rows.map((r,i)=>{
+  if(r.length!==5||r[0]!==String(year)||!/^[-A-Za-z0-9_]+$/.test(r[1])||!/^\d+$/.test(r[2])||!(r[3]===''||/^(?:\d+)(?:\.\d+)?$/.test(r[3])))throw Error('Dòng '+(i+2)+' không hợp lệ; chỉ sửa MucTieu, dùng dấu chấm thập phân.');
+  return {code:r[1],index:Number(r[2]),target:r[3]===''?null:Number(r[3]),label:r[4]};
+ });
+}
+export function targetTemplate(items){return encodeCsv([['Nam','MaKPI','TieuChi','MucTieu','Nhan'],...items.flatMap(k=>k.metrics.map((m,i)=>[k.year,k.code,i+1,m.target??'',m.label]))]);}

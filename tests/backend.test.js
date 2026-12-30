@@ -290,3 +290,24 @@ test('six units concurrently submit distinct synthetic reports: conflict retries
  for(let i=0;i<fixtures.length;i++)if(first[i].status===409){const f=fixtures[i];assert.equal((await send(f.actor,'/api/mutate',f.body)).status,200);}
  const state=(await send(owner,'/api/state')).data;assert.equal(state.reports.length,6);assert.equal(new Set(state.reports.map(x=>x.kpiId)).size,6);assert.equal(state.kpis.length,77);
 });
+
+test('annual target import atomically updates only a new year and rejects incomplete, stale or unauthorized requests',async()=>{
+ const isolated={...env,DB:new D1};
+ const send=async(actor,action,payload={})=>{const r=await worker.fetch(request('/api/mutate',actor,{action,...payload}),isolated);return{status:r.status,data:await r.json()};};
+ assert.equal((await worker.fetch(request('/api/init',owner,{}),isolated)).status,200);
+ assert.equal((await send(owner,'clone-year',{from:2027,to:2028})).status,200);
+ const get=async()=>await (await worker.fetch(request('/api/state',owner),isolated)).json();
+ const before=await get(),ks=before.kpis.filter(k=>k.year===2028);
+ const targets=ks.flatMap(k=>k.metrics.map((m,i)=>({code:k.code,index:i+1,target:m.target,label:m.label})));
+ const changed=targets.find(x=>typeof x.target==='number'&&x.target>1&&x.target<100);assert(changed);changed.target=changed.target-1;
+ const input={year:2028,expectedRevision:before.rev,reason:'Synthetic annual import',targets};
+ assert.equal((await send(owner,'import-targets',{...input,year:2027})).status,409);
+ assert.equal((await send(owner,'import-targets',{...input,expectedRevision:before.rev-1})).status,409);
+ assert.equal((await send(owner,'import-targets',{...input,targets:targets.slice(1)})).status,400);
+ assert.equal((await send(owner,'import-targets',{...input,targets:[...targets.slice(1),targets[1]]})).status,400);
+ assert.equal((await send(owner,'import-targets',{...input,targets:targets.map((t,i)=>i===0?{...t,label:'incorrect'}:t)})).status,400);
+ const imported=await send(owner,'import-targets',input);assert.equal(imported.status,200,JSON.stringify(imported.data));
+ const after=await get();assert.deepEqual(after.kpis.filter(k=>k.year===2027),before.kpis.filter(k=>k.year===2027));assert.equal(after.kpis.find(k=>k.year===2028&&k.code===changed.code).metrics[changed.index-1].target,changed.target);assert.equal(after.reports.length,0);
+ const k=after.kpis.find(k=>k.year===2028);const report=await send(owner,'report',{id:crypto.randomUUID(),kpiId:k.id,lastReportId:null,values:k.metrics.map(()=>null),notes:'QA',date:'2028-01-01',fileIds:[]});assert.equal(report.status,200,JSON.stringify(report.data));
+ const final=await get();assert.equal((await send(owner,'import-targets',{...input,expectedRevision:final.rev})).status,409);
+});

@@ -15,10 +15,16 @@ Ngày 30/12/2026. Quy tắc: 77 KPI nguồn năm 2027 không sửa/xóa, không 
 - [ ] Thiết lập bản sao thực tế ở vị trí độc lập do Viện cho phép; lịch định kỳ chỉ nếu chắc chắn miễn phí. Không tạo thêm dịch vụ/không chuyển dữ liệu ra khỏi kho được phép.
 - Phản biện: manifest theo trang là danh sách tại thời điểm xuất, cần sao lưu lúc ngừng cập nhật và đối chiếu tổng số; tải từng file không phải sao chép tự động. Snapshot vẫn giới hạn 4 MiB và 45 câu lệnh khôi phục, nay có cảnh báo rõ; không tuyên bố DR toàn diện. Chưa kiểm tra trên D1 thật riêng biệt, không ghi đè DB hiện tại.
 
-## Giai đoạn 3 — nghiệp vụ và UX
-- [ ] Báo cáo theo năm/đơn vị, phân biệt KPI đạt theo báo cáo với yêu cầu bổ sung; kiểm tra nội dung CSV.
-- [ ] Nhân bản năm không sao chép báo cáo; quy trình nhập Excel, đối chiếu và công bố bản mới. Giao diện điện thoại và trải nghiệm lỗi mạng.
+## Giai đoạn 3 — nghiệp vụ và UX (v0.9.0)
+- [x] Báo cáo CSV lọc theo năm/đơn vị; cột đạt theo kết quả báo cáo, số yêu cầu chưa đóng; không coi đạt mục tiêu là đã nghiệm thu. CSV BOM, chống công thức, test round trip mẫu năm.
+- [x] Nhân bản năm không sao chép báo cáo, sửa lỗi ép kiểu mã KPI năm mới; Dev/Owner xuất mẫu CSV mở Excel, nhập mục tiêu có preview, lý do, đủ dòng, khóa phiên bản, không chạm 2027 và không nhập năm đã có báo cáo. Kiểm thử 19/19.
+- [ ] Kiểm thử giao diện trên điện thoại thực, tải CSV xuống máy và mở bằng Excel thực tế. Đánh giá nghiệp vụ các mục tiêu chưa định lượng với Viện.
+- Phản biện: nhập CSV không phải đọc mọi định dạng Excel tùy ý, chỉ sửa mục tiêu, không tự phê duyệt/ký ban hành danh mục năm mới. UI cần QA thật; không giả định mọi thao tác đã đạt chỉ từ test mô phỏng.
 
 ## Giai đoạn 4 — nghiệm thu
 - [ ] Kiểm thử staging nhiều thiết bị, truy cập ngoài allowlist, kiểm tra không thể giả mạo identity/IDOR. Không mở chính thức trước khi cậu nghiệm thu.
-- [ ] Tài liệu triển khai, phục hồi, bàn giao; nguồn và kế hoạch GitHub. Chính sách 0 đồng, kiểm tra quota. Chưa cấp tài khoản chính thức.
+- [x] Đọc-only DB online trước nâng cấp: 77/77 KPI nguồn khớp danh mục, 77 active; 1 KPI QA đã lưu trữ, 5 báo cáo QA, 0 báo cáo chính thức. Không cấp tài khoản; 1 Dev active từ trước được giữ nguyên.
+- [x] Sau nâng cấp v0.9.0: triển khai riêng tư thành công; đối chiếu read-only DB trước và sau, bảng kpis/reports/accounts/years giống hoàn toàn. 77/77 KPI nguồn active. Không đổi audience, không cấp tài khoản, không kích hoạt dịch vụ tính phí. UI live thấy 77 hạng mục chưa cập nhật; trang Owner manifest thấy 3 file QA, 0 pending; tải file QA có sự kiện download, chưa xác nhận path trên đĩa.
+- [ ] Kiểm thử mở CSV trong Excel (browser timeout ở lần thử tải cuối), mobile thực và nhập mục tiêu năm mới ở staging.
+- [ ] Bàn giao: kho sao lưu độc lập, lịch tự động miễn phí nếu được phép, giải pháp khôi phục lớn hơn giới hạn hiện tại.
+- [ ] Không mở quyền hosting để thử người ngoài; cần staging/kiểm thử ingress độc lập được cho phép. Chưa nghiệm thu production.

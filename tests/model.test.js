@@ -26,3 +26,11 @@ test('every catalog criterion: exact threshold, unknown and compound semantics',
  }
  assert.equal(M.targetProgress({op:'gte',target:100},99.999),99.99);
 });
+
+test('CSV target template round trip, strict year and formula rejection',()=>{
+ const items=c.kpis.map(k=>({...k,year:2028}));const csv=M.targetTemplate(items),parsed=M.parseTargetCsv(csv,2028);
+ assert.equal(parsed.length,c.kpis.flatMap(k=>k.metrics).length);
+ assert.deepEqual(parsed,items.flatMap(k=>k.metrics.map((m,i)=>({code:k.code,index:i+1,target:m.target,label:m.label}))));
+ assert.throws(()=>M.parseTargetCsv(csv,2027));assert.throws(()=>M.parseTargetCsv('Nam,MaKPI,TieuChi,MucTieu,Nhan\n2028,CL-01,1,=1+1,Test',2028));
+ assert.deepEqual(M.parseTargetCsv('Nam;MaKPI;TieuChi;MucTieu;Nhan\n2028;CL-01;1;1.5;"Tiêu chí; Việt Nam"',2028),[{code:'CL-01',index:1,target:1.5,label:'Tiêu chí; Việt Nam'}]);
+});

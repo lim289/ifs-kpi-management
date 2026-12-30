@@ -18,3 +18,6 @@ Local D1-compatible SQLite tests: 77 KPI, deny unauthenticated/cross-unit/unauth
 ## Đồng bộ online và sao lưu
 Dữ liệu trung tâm D1; HTML/CSS/JS gọi API Worker, không lưu kết quả trong localStorage. Khi tab hoạt động, tự kiểm tra phiên dữ liệu mỗi 30 giây và không ghi đè biểu mẫu đang nhập. Chặn nộp dựa trên kết quả cũ. Tên đăng nhập hỗ trợ @ và dấu chấm, không bắt buộc email.
 Owner tạo/kiểm tra/tải bản sao mã hóa trên Drive; phục hồi nguyên tử chỉ vào cơ sở dữ liệu trống, cùng khóa runtime và Owner. [Quy trình sao lưu và phục hồi](docs/backup-recovery.md). Tệp minh chứng gốc được giữ trên Drive; bản sao logic giữ tham chiếu, không sao chép nội dung nhị phân.
+
+### v0.9.0 — quy trình chuẩn bị năm tiếp theo
+Trong Quản trị, sao chép năm (không sao chép báo cáo), chọn năm mới từ 2028 chưa có báo cáo, xuất mẫu CSV, mở Excel, sửa cột MucTieu, lưu CSV UTF-8. Nhập file, lý do, xem trước rồi xác nhận. Không sửa mã/nhãn/tiêu chí hoặc năm nguồn 2027. Tham khảo [kế hoạch nghiệm thu](docs/maintenance-roadmap.md) và [sao lưu](docs/backup-recovery.md).

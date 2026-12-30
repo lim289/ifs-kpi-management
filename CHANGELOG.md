@@ -41,3 +41,7 @@
 
 ## 0.8.0 — Bảo toàn minh chứng
 - Xác minh nội dung, manifest Owner, công cụ offline; cảnh báo sao lưu. 17/17 kiểm thử mô phỏng.
+
+## 0.9.0 — Chuẩn bị các năm tiếp theo
+- Nhập mục tiêu CSV có preview, lý do, atomic update năm mới chưa có báo cáo; sửa mã clone năm.
+- Phân biệt đạt theo báo cáo với nghiệm thu; 19/19 test mô phỏng. Triển khai riêng tư, kiểm tra DB trước/sau không đổi danh mục, tài khoản, báo cáo và năm.

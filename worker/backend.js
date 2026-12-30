@@ -107,6 +107,7 @@ function metricsCheck(metrics){
   assert(label&&['count','percent','money','milestone','unknown'].includes(kind)&&['gte','gt','lte','lt','eq'].includes(op),400,'Tiêu chí không hợp lệ');
   assert(target===null||typeof target==='number'&&Number.isFinite(target)&&target>=0&&target<=1e15,400,'Mục tiêu không hợp lệ');
   assert(kind!=='percent'||target===null||target<=100,400,'Tỷ lệ phải từ 0 đến 100');
+  assert(kind!=='count'||target===null||Number.isInteger(target),400,'Mục tiêu số lượng phải là số nguyên');
   assert(kind!=='milestone'||target===null||[0,1].includes(target),400,'Mốc phải bằng 0 hoặc 1');
   return {label,kind,op,target,unit};
  });
@@ -169,13 +170,29 @@ async function mutate(env,a,d){
    }else{const y=await first(env,'SELECT * FROM years WHERE year=?',d.year);assert(y&&!y.locked,409,'Năm không tồn tại hoặc đã khóa');assert(await first(env,'SELECT id FROM units WHERE id=?',d.unitId),400,'Đơn vị không hợp lệ');const n=await first(env,'SELECT coalesce(max(no),0)+1 AS n FROM kpis WHERE year=? AND unit_id=?',d.year,d.unitId);const code=d.unitId+'-'+String(n.n).padStart(2,'0'),id=d.year+'-'+code;
     st=[sql(env,'INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) VALUES(?,?,?,?,?,?,?,1,NULL)',id,d.unitId,d.year,code,n.n,title,JSON.stringify(metrics))];label='Tạo KPI';detail={id,title};
    }
+  }else if(action==='import-targets'){
+   const yr=d.year;assert(Number.isInteger(yr)&&yr>2027&&yr<=2100,409,'Không nhập mục tiêu vào năm nguồn 2027 hoặc năm cũ.');
+   assert(d.expectedRevision===rev,409,'Danh mục đã thay đổi. Tải lại và xem trước file.');
+   const y=await first(env,'SELECT * FROM years WHERE year=?',yr);assert(y&&!y.locked,409,'Năm không tồn tại hoặc đã khóa.');
+   assert(!await first(env,'SELECT r.id FROM reports r JOIN kpis k ON k.id=r.kpi_id WHERE k.year=? LIMIT 1',yr),409,'Năm đã có báo cáo; không nhập mục tiêu hàng loạt.');
+   const reason=clean(d.reason,500);assert(reason,400,'Nhập lý do nhập mục tiêu năm mới.');
+   const ks=await rows(env,'SELECT * FROM kpis WHERE year=? AND active=1 ORDER BY code',yr);
+   const expected=ks.flatMap(k=>dbparse(k.metrics).map((m,i)=>({k,m,i})));
+   assert(expected.length>0&&Array.isArray(d.targets)&&d.targets.length===expected.length&&d.targets.length<=1500,400,'File phải có đủ toàn bộ tiêu chí đang hoạt động của năm.');
+   const map=new Map();for(const t of d.targets){assert(t&&typeof t.code==='string'&&Number.isInteger(t.index)&&t.index>=1&&(t.target===null||typeof t.target==='number'),400,'Dòng mục tiêu không hợp lệ.');const key=t.code+':'+t.index;assert(!map.has(key),400,'Tiêu chí trùng trong file.');map.set(key,t);}
+   const changes=[];
+   for(const k of ks){const before=dbparse(k.metrics);const after=metricsCheck(before.map((m,i)=>{const t=map.get(k.code+':'+(i+1));assert(t&&t.label===m.label,400,'Mã hoặc nhãn tiêu chí không khớp danh mục: '+k.code);return {...m,target:t.target};}));if(after.some((m,i)=>m.target!==before[i].target))changes.push({id:k.id,before,after});}
+   assert(changes.length>0,400,'Không có mục tiêu thay đổi.');
+   // Bounded batches: 25 rows × 3 parameters + year, below D1 parameter cap.
+   for(let i=0;i<changes.length;i+=25){const c=changes.slice(i,i+25);st.push(sql(env,'UPDATE kpis SET metrics=CASE id '+c.map(()=> 'WHEN ? THEN ?').join(' ')+' ELSE metrics END WHERE year=? AND id IN ('+c.map(()=>'?').join(',')+')',...c.flatMap(x=>[x.id,JSON.stringify(x.after)]),yr,...c.map(x=>x.id)));}
+   label='Nhập mục tiêu năm mới';detail={year:yr,reason,changes};
   }else if(action==='archive-kpi'){
    const k=await writableKpi(env,d.id,a,'admin');assert(!protectedKpi(k),409,'Không thể lưu trữ KPI nguồn 2027.');st=[sql(env,'UPDATE kpis SET active=? WHERE id=?',k.active?0:1,k.id)];label=k.active?'Lưu trữ KPI':'Khôi phục KPI';detail={id:k.id,title:k.title};
   }else if(action==='lock-year'){
    const y=await first(env,'SELECT * FROM years WHERE year=?',d.year);assert(y,404,'Không có năm KPI');st=[sql(env,'UPDATE years SET locked=? WHERE year=?',y.locked?0:1,y.year)];label=y.locked?'Mở khóa năm':'Khóa năm';detail=String(y.year);
   }else if(action==='clone-year'){
    const from=Number(d.from),to=Number(d.to);assert(Number.isInteger(to)&&to>=2020&&to<=2100&&from!==to,400,'Năm mới không hợp lệ');assert(await first(env,'SELECT year FROM years WHERE year=?',from),404,'Không có năm nguồn');assert(!await first(env,'SELECT year FROM years WHERE year=?',to),409,'Năm đã tồn tại');
-   st=[sql(env,'INSERT INTO years(year,locked) VALUES(?,0)',to),sql(env,"INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) SELECT CAST(? AS TEXT)||'-'||code,unit_id,?,code,no,title,metrics,1,NULL FROM kpis WHERE year=? AND active=1",to,to,from)];label='Sao chép năm KPI';detail=from+' → '+to;
+   st=[sql(env,'INSERT INTO years(year,locked) VALUES(?,0)',to),sql(env,"INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) SELECT ?||'-'||code,unit_id,?,code,no,title,metrics,1,NULL FROM kpis WHERE year=? AND active=1",String(to),to,from)];label='Sao chép năm KPI';detail=from+' → '+to;
   }else fail(400,'Thao tác không được hỗ trợ');
  }
  await commit(env,rev,[...st,auditStmt(env,a,label,detail)]);return{ok:true,...(credential?{credential}:{})};
