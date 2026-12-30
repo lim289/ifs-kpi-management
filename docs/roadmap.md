@@ -26,6 +26,6 @@ Public repository chỉ lưu mã nguồn, migration, test, tài liệu, demo cat
 ## Cập nhật v0.5.1
 - Tự đặt/đặt lại mật khẩu: hoàn tất; 12/12 kiểm thử tự động đạt.
 - Drive live: nộp và đọc lại 2 tệp thử đạt.
-- Đăng nhập đơn vị live, chặn cập nhật chéo, đổi/reset mật khẩu, khóa tài khoản QA: đạt.
+- Đăng nhập Dev/Viện/đơn vị live, kiểm tra hiển thị chức năng theo vai trò; chặn cập nhật chéo, đổi/reset mật khẩu, khóa tài khoản QA: đạt.
 - KPI test đã lưu trữ. 77 chỉ tiêu chính thức được giữ nguyên.
-- Cổng truy cập hosting vẫn riêng tư. Cần Owner duyệt phương án cho các đơn vị truy cập thực tế, thử Dev/Viện ngoài allowlist, backup/restore và tệp lớn; không mở ra ngoài lúc nghiệm thu.
+- Cổng truy cập hosting vẫn riêng tư. Cần Owner duyệt phương án cho các đơn vị truy cập thực tế, thử mọi vai trò ngoài allowlist, backup/restore và tệp lớn; không mở ra ngoài lúc nghiệm thu.
