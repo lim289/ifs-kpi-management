@@ -38,3 +38,6 @@
 ## 0.7.0 — Bảo vệ danh mục & phiên đăng nhập
 - Bảo vệ danh mục nguồn 2027 (catalog giả lập trong repo công khai), bắt buộc phiên kết quả, nhật ký local auth và tải tệp.
 - Xem docs/maintenance-roadmap.md.
+
+## 0.8.0 — Bảo toàn minh chứng
+- Xác minh nội dung, manifest Owner, công cụ offline; cảnh báo sao lưu. 17/17 kiểm thử mô phỏng.

@@ -126,6 +126,7 @@ async function mutate(env,a,d){
   const notes=clean(d.notes,12000);const ids=d.fileIds||[];assert(Array.isArray(ids)&&ids.length<=MAX_FILES&&new Set(ids).size===ids.length&&ids.every(validUUID),400,'Danh sách minh chứng không hợp lệ');
   const fs=await rows(env,"SELECT * FROM evidence WHERE report_id=? AND actor_id=? AND kpi_id=? AND state='uploaded'",d.id,a.id,k.id);
   assert(fs.length===ids.length&&ids.every(id=>fs.some(f=>f.id===id)),409,'Tệp chưa tải xong hoặc không thuộc lần nộp này.');
+  if(fs.length){const token=await accessToken(env,await config(env));for(const f of fs)await evidenceMeta(token,f);}
   assert(d.values.some(v=>v!==null)||notes||fs.length,400,'Nhập kết quả, ghi chú hoặc minh chứng.');
   st=[sql(env,'INSERT INTO reports(id,kpi_id,actor_id,actor_label,metrics,vals,notes,report_date,created_at) VALUES(?,?,?,?,?,?,?,?,?)',d.id,k.id,a.id,actorLabel(a),k.metrics,JSON.stringify(d.values),notes,d.date,iso()),
   sql(env,"UPDATE evidence SET state='committed' WHERE report_id=? AND actor_id=? AND kpi_id=? AND state='uploaded'",d.id,a.id,k.id),
@@ -360,9 +361,29 @@ async function downloadEvidence(env,a,id){
  const e=await first(env,"SELECT e.*,k.unit_id,k.active AS kpi_active FROM evidence e JOIN kpis k ON k.id=e.kpi_id JOIN reports r ON r.id=e.report_id WHERE e.id=? AND e.state='committed'",id);
  assert(e&&(admin(a)||e.kpi_active)&&(a.role!=='unit'||a.unit_id===e.unit_id),404,'Không tìm thấy tệp hoặc không có quyền.');
  const c=await config(env),token=await accessToken(env,c);
+ const bytes=await verifiedEvidence(env,token,e);
+ await auditStmt(env,a,'Tải minh chứng',{evidenceId:e.id,kpiId:e.kpi_id,verified:true}).run();
+ return new Response(bytes,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(e.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'Content-Length':String(e.size)}});
+}
+async function evidenceMeta(token,e){
+ const info=await driveInfo(token,e.drive_id);
+ assert(info&&!info.trashed&&Number(info.size)===e.size&&e.size<=MAX_FILE&&info.appProperties?.ifsEvidence===e.id&&info.appProperties?.sha256===e.sha256,409,'Minh chứng trên Drive đã mất hoặc thay đổi; liên hệ Owner.');
+ return info;
+}
+async function verifiedEvidence(env,token,e){
+ await evidenceMeta(token,e);
  const r=await driveFetch(token,'/files/'+driveID(e.drive_id)+'?alt=media');
- await auditStmt(env,a,'Tải minh chứng',{evidenceId:e.id,kpiId:e.kpi_id}).run();
- return new Response(r.body,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(e.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'Content-Length':String(e.size)}});
+ const bytes=await r.arrayBuffer();
+ assert(bytes.byteLength===e.size&&await sha(bytes)===e.sha256,409,'Nội dung minh chứng không khớp SHA-256; không tải tệp thay đổi.');
+ return bytes;
+}
+async function evidenceManifest(env,a,after){
+ backupOwner(a);assert(after===null||validUUID(after),400,'Trang minh chứng không hợp lệ.');
+ const result=await rows(env,"SELECT e.id,e.name,e.size,e.sha256,e.created_at,e.report_id,k.year,k.code,k.unit_id FROM evidence e JOIN kpis k ON k.id=e.kpi_id WHERE e.state='committed' AND e.id>? ORDER BY e.id LIMIT 51",after||'');
+ const page=result.slice(0,50).map(e=>({id:e.id,name:e.name,filename:e.id+'.bin',size:e.size,sha256:e.sha256,year:e.year,code:e.code,unitId:e.unit_id,reportId:e.report_id,createdAt:e.created_at}));
+ const summary=await first(env,"SELECT count(*) AS total,coalesce(sum(size),0) AS bytes FROM evidence WHERE state='committed'");
+ const pending=await first(env,"SELECT count(*) AS n FROM evidence WHERE state<>'committed'");
+ return {format:'IFS-KPI-EVIDENCE-MANIFEST-1',generatedAt:iso(),after,next:result.length>50?page.at(-1).id:null,files:page,total:summary.total,bytes:summary.bytes,pending:pending.n};
 }
 // Encrypted logical backup: no session tokens, temporary OAuth states or throttle counters.
 // All identifiers are static; snapshots never supply SQL identifiers or statements.
@@ -382,7 +403,7 @@ const BACKUP_FORMAT='IFS-KPI-ENCRYPTED-1', BACKUP_MAX=4*1024*1024, BACKUP_FILE_M
 const BACKUP_CONFIRM='KHOI PHUC CO SO DU LIEU TRONG';
 function backupOwner(a){assert(a?.role==='owner'&&a.auth_kind==='site',403,'Chỉ Owner được sao lưu hoặc kiểm tra bản sao.');}
 function snapSummary(s){
- const t=s.tables;return {createdAt:s.createdAt,revision:s.revision,kpis:t.kpis.length,official2027:t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length,active2027:t.kpis.filter(k=>k.year===2027&&k.active===1).length,accounts:t.accounts.length,reports:t.reports.length,evidence:t.evidence.filter(e=>e.state==='committed').length,reviews:t.reviews.length,audit:t.audit.length,years:t.years.length};
+ const t=s.tables,restoreStatements=1+Object.entries(BACKUP_TABLES).reduce((n,[table,cols])=>n+Math.ceil(t[table].length/Math.floor(90/cols.length)),0);return {restoreStatements,restoreReady:restoreStatements<=45,createdAt:s.createdAt,revision:s.revision,kpis:t.kpis.length,official2027:t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length,active2027:t.kpis.filter(k=>k.year===2027&&k.active===1).length,accounts:t.accounts.length,reports:t.reports.length,evidence:t.evidence.filter(e=>e.state==='committed').length,reviews:t.reviews.length,audit:t.audit.length,years:t.years.length};
 }
 function checkSnapshot(s,catalog,env,who){
  assert(s?.format===1&&typeof s.createdAt==='string'&&Number.isSafeInteger(s.revision)&&s.revision>0&&s.tables&&Object.keys(s.tables).length===Object.keys(BACKUP_TABLES).length,400,'Bản sao không đúng định dạng.');
@@ -453,7 +474,7 @@ async function listBackups(env,a){
  const ctx=await backupContext(env,a),q="'"+ctx.folder.replace(/'/g,"\\'")+"' in parents and trashed = false and appProperties has { key='ifsBackup' and value='"+BACKUP_FORMAT+"' }";
  const params=new URLSearchParams({q,fields:'files(id,name,size,createdTime),nextPageToken',pageSize:'50',orderBy:'createdTime desc'});
  const d=await (await driveFetch(ctx.token,'/files?'+params)).json();
- return {files:(d.files||[]).map(f=>({id:f.id,name:f.name,size:Number(f.size),createdAt:f.createdTime}))};
+ return {nextPage:!!d.nextPageToken,files:(d.files||[]).map(f=>({id:f.id,name:f.name,size:Number(f.size),createdAt:f.createdTime}))};
 }
 async function restoreEmpty(req,env,catalog,who){
  assert(who&&who.email===ownerEmail(env),403,'Chỉ Owner được khôi phục.');
@@ -505,6 +526,7 @@ async function api(req,env,catalog){
  if(path==='/api/revision'&&req.method==='GET')return json({revision:(await getMeta(env)).rev,actorId:a.id});
  if(path==='/api/backup/create'&&req.method==='POST')return json(await createBackup(env,catalog,a));
  if(path==='/api/backup/list'&&req.method==='GET')return json(await listBackups(env,a));
+ if(path==='/api/backup/evidence'&&req.method==='GET')return json(await evidenceManifest(env,a,u.searchParams.get('after')));
  if(path==='/api/backup/verify'&&req.method==='POST'){const d=await input(req),ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,d.id),{summary}=await decodeBackup(env,catalog,a,f.text);return json({verified:true,name:f.info.name,summary});}
  if(path.startsWith('/api/backup/download/')&&req.method==='GET'){const ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,path.slice('/api/backup/download/'.length));await decodeBackup(env,catalog,a,f.text);return new Response(f.text,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.info.name)}});}
 

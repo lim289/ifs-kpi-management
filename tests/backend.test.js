@@ -85,7 +85,7 @@ test('server authorization, immutable real data, accounts, cross-unit access, lo
  const forged={...report(k.id),fileIds:[crypto.randomUUID()]};assert.equal((await mut(cl,'report',forged)).status,409);
 });
 test('mock Google OAuth: wrong account denied, encrypted refresh, resumable upload, verified file and scoped download',async()=>{
- const saved=globalThis.fetch,remote=new Map(),sessions=new Map();let signInEmail='wrong@example.test',seq=0;const calls=[];
+ const saved=globalThis.fetch,remote=new Map(),sessions=new Map();let signInEmail='wrong@example.test',seq=0,failNextUpload=false;const calls=[];
  globalThis.fetch=async(url,opt={})=>{
   const u=new URL(url),method=opt.method||'GET';calls.push({path:u.pathname,method});
   const json=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json'}});
@@ -101,7 +101,7 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   }
   if(u.pathname==='/drive/v3/files'&&method==='POST'){const f=JSON.parse(opt.body);if(remote.has(f.id))return json({},409);remote.set(f.id,f);return json(f);}
   if(u.pathname==='/upload/drive/v3/files'&&method==='POST'){const f=JSON.parse(opt.body);sessions.set(f.id,f);return new Response(null,{headers:{Location:'https://www.googleapis.com/upload-session/'+f.id}});}
-  if(u.pathname.startsWith('/upload-session/')&&method==='PUT'){const id=u.pathname.split('/').at(-1),f=sessions.get(id);assert(f);const bytes=await opt.body.arrayBuffer();const meta={...f,size:String(bytes.byteLength),mimeType:opt.headers['Content-Type']};remote.set(id,{...meta,bytes});return json(meta);}
+  if(u.pathname.startsWith('/upload-session/')&&method==='PUT'){if(failNextUpload){failNextUpload=false;return json({},503);}const id=u.pathname.split('/').at(-1),f=sessions.get(id);assert(f);const bytes=await opt.body.arrayBuffer();const meta={...f,size:String(bytes.byteLength),mimeType:opt.headers['Content-Type']};remote.set(id,{...meta,bytes});return json(meta);}
   throw Error('Unexpected external call: '+u.pathname);
  };
  try{
@@ -115,12 +115,19 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   const ks=(await call('/api/state',cl)).data.kpis.find(k=>k.year===2027&&k.unitId==='CL'),blob=new File(['SYNTHETIC TEST BYTES'],'demo-test.txt',{type:'text/plain'}),id=crypto.randomUUID(),reportId=crypto.randomUUID();
   const fileData=()=>{const f=new FormData();for(const [k,v] of Object.entries({id,reportId,kpiId:ks.id,file:blob}))f.append(k,v);return f;};
   assert.equal((await call('/api/upload',bio,fileData())).status,403);
+  failNextUpload=true;assert.equal((await call('/api/upload',cl,fileData())).status,502);assert.equal((await call('/api/evidence/'+id,cl)).status,404);
   const first=await call('/api/upload',cl,fileData());assert.equal(first.status,200);assert.equal(first.data.id,id);
   assert.equal((await call('/api/upload',cl,fileData())).status,200);
   assert.equal([...remote.values()].filter(f=>f.appProperties?.ifsEvidence===id).length,1);
   assert.equal((await call('/api/evidence/'+id,cl)).status,404);
   assert.equal((await mut(cl,'report',{id:reportId,kpiId:ks.id,values:[97],notes:'test with evidence',date:'2027-01-20',fileIds:[id]})).status,200);
   const get=await worker.fetch(request('/api/evidence/'+id,cl),env);assert.equal(get.status,200);assert.equal(await get.text(),'SYNTHETIC TEST BYTES');
+  const manifest=await call('/api/backup/evidence',owner);assert.equal(manifest.status,200);assert.equal(manifest.data.format,'IFS-KPI-EVIDENCE-MANIFEST-1');assert(manifest.data.files.some(f=>f.id===id&&f.filename===id+'.bin'));assert.equal((await call('/api/backup/evidence',dev)).status,403);assert.equal((await call('/api/backup/evidence',cl)).status,403);
+  const info=[...remote.values()].find(f=>f.appProperties?.ifsEvidence===id),originalBytes=info.bytes;
+  info.bytes=new Uint8Array(originalBytes.byteLength).fill(42).buffer;
+  assert.equal((await call('/api/evidence/'+id,cl)).status,409);
+  info.bytes=originalBytes;info.trashed=true;
+  assert.equal((await call('/api/evidence/'+id,cl)).status,409);info.trashed=false;
   assert.equal((await call('/api/evidence/'+id,bio)).status,404);
   const iv=await worker.fetch(request('/api/evidence/'+id,inst),env);assert.equal(iv.status,200);assert.equal(await iv.text(),'SYNTHETIC TEST BYTES');
   assert.throws(()=>env.DB.raw.prepare("UPDATE evidence SET name='tamper' WHERE id=?").run(id),/immutable/);
@@ -143,7 +150,7 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   const qa=await mut(owner,'create-account',{username:qaUser,name:'Backup test',role:'unit',unitId:'CL',password:qaPassword});assert.equal(qa.status,200);
   assert.equal((await call('/api/backup/create',dev,{})).status,403);
   assert.equal((await call('/api/backup/list',cl)).status,403);
-  const created=await call('/api/backup/create',owner,{});assert.equal(created.status,200,JSON.stringify(created.data));assert.equal(created.data.verified,true);assert.equal(created.data.summary.official2027,77);
+  const created=await call('/api/backup/create',owner,{});assert.equal(created.status,200,JSON.stringify(created.data));assert.equal(created.data.verified,true);assert.equal(created.data.summary.restoreReady,true);assert.equal(created.data.summary.official2027,77);
   const backupId=created.data.id,backup=remote.get(backupId);assert(backup?.bytes);
   assert.equal((await call('/api/backup/list',owner)).data.files[0].id,backupId);
   assert.equal((await call('/api/backup/verify',owner,{id:backupId})).data.verified,true);
@@ -258,9 +265,28 @@ test('username dot and @; cross-client shared revision and stale report guard',a
  const missing={...stale};delete missing.lastReportId;
  assert.equal((await call('/api/mutate',null,{action:'report',...missing},opts)).status,400);
  assert.equal((await call('/api/revision',null,undefined,opts)).data.actorId,initial.actor.id);
+ assert.equal((await call('/api/state',null,undefined,{headers:{...opts.headers,'X-IFS-Actor':'incorrect'}})).status,409);
  assert.equal((await call('/api/mutate',null,{action:'report',...stale},opts)).status,409);
  const latestState=(await call('/api/state',null,undefined,opts)).data;
  assert.equal(latestState.reports.filter(r=>r.kpiId===k.id).at(-1).id,updated.id);
  assert.equal((await call('/api/mutate',null,{action:'report',...stale,lastReportId:updated.id},opts)).status,200);
  const other=(await call('/api/state',inst)).data;assert.equal(other.reports.filter(r=>r.kpiId===k.id).at(-1).id,stale.id);
+});
+
+test('six units concurrently submit distinct synthetic reports: conflict retries preserve every revision',async()=>{
+ const isolated={...env,DB:new D1};
+ const send=async(user,path,body)=>{const r=await worker.fetch(request(path,user,body),isolated);return{status:r.status,data:await r.json()};};
+ assert.equal((await send(owner,'/api/init',{})).status,200);
+ const fixtures=[];
+ for(const u of catalog.units){
+  const actor=['test-'+u.id+'@example.test','principal-'+u.id];
+  assert.equal((await send(owner,'/api/mutate',{action:'create-account',email:actor[0],role:'unit',name:'Synthetic '+u.id,unitId:u.id})).status,200);
+  assert.equal((await send(actor,'/api/activate',{})).status,200);
+  const k=catalog.kpis.find(k=>k.unitId===u.id);
+  fixtures.push({actor,body:{action:'report',id:crypto.randomUUID(),kpiId:k.id,lastReportId:null,values:k.metrics.map(()=>null),notes:'Synthetic load fixture',date:'2027-01-01',fileIds:[]}});
+ }
+ const first=await Promise.all(fixtures.map(f=>send(f.actor,'/api/mutate',f.body)));
+ assert(first.every(x=>[200,409].includes(x.status)),JSON.stringify(first));assert(first.some(x=>x.status===200));
+ for(let i=0;i<fixtures.length;i++)if(first[i].status===409){const f=fixtures[i];assert.equal((await send(f.actor,'/api/mutate',f.body)).status,200);}
+ const state=(await send(owner,'/api/state')).data;assert.equal(state.reports.length,6);assert.equal(new Set(state.reports.map(x=>x.kpiId)).size,6);assert.equal(state.kpis.length,77);
 });

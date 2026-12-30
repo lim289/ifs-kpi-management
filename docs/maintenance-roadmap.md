@@ -9,10 +9,11 @@ Ngày 30/12/2026. Quy tắc: 77 KPI nguồn năm 2027 không sửa/xóa, không 
 - [x] 15/15 kiểm thử trên CSDL SQLite riêng mô phỏng D1; import lại Excel khớp hoàn toàn. Không thay đổi CSDL thật.
 - Phản biện: vẫn cần thử ingress xác thực Sites khi có phương án mở online được phép; login local chưa MFA, chưa tự đổi mật khẩu, log giới hạn 1.000 mục trên UI; không giả định audit xác định cá nhân khi chia sẻ account. Chưa nghiệm thu bên ngoài.
 
-## Giai đoạn 2 — backup và vận hành
-- [ ] Xác minh nội dung file trước tải; manifest có SHA-256 và file gốc để Owner lưu độc lập, kiểm thử khôi phục.
-- [ ] Cảnh báo tuổi bản sao, giới hạn khôi phục, kết nối/quota; kiểm thử mất mạng, lỗi file và đồng thời.
+## Giai đoạn 2 — backup và vận hành (v0.8.0)
+- [x] Kiểm SHA-256 nội dung trước tải; kiểm tra metadata lại trước ghi báo cáo; manifest theo trang, bản file theo UUID, công cụ verify-evidence.mjs đối chiếu trên ổ lưu độc lập. Kiểm thử khôi phục trên SQLite D1-compatible trống.
+- [x] Cảnh báo bản sao quá 7 ngày, số câu lệnh khôi phục; có sẵn health/quota Drive. Kiểm thử giả lập upload gián đoạn rồi thử lại, file bị mất/thay nội dung, 6 đơn vị gửi đồng thời và retry xung đột; 17/17 test đạt.
 - [ ] Thiết lập bản sao thực tế ở vị trí độc lập do Viện cho phép; lịch định kỳ chỉ nếu chắc chắn miễn phí. Không tạo thêm dịch vụ/không chuyển dữ liệu ra khỏi kho được phép.
+- Phản biện: manifest theo trang là danh sách tại thời điểm xuất, cần sao lưu lúc ngừng cập nhật và đối chiếu tổng số; tải từng file không phải sao chép tự động. Snapshot vẫn giới hạn 4 MiB và 45 câu lệnh khôi phục, nay có cảnh báo rõ; không tuyên bố DR toàn diện. Chưa kiểm tra trên D1 thật riêng biệt, không ghi đè DB hiện tại.
 
 ## Giai đoạn 3 — nghiệp vụ và UX
 - [ ] Báo cáo theo năm/đơn vị, phân biệt KPI đạt theo báo cáo với yêu cầu bổ sung; kiểm tra nội dung CSV.

@@ -12,3 +12,10 @@ Khuyến nghị Owner tạo sau mỗi tuần làm việc, trước khi thay đ�
 4. Đối chiếu số KPI, báo cáo, tệp tham chiếu, tài khoản và audit. Đăng nhập lại (session cũ không được khôi phục), kiểm tra truy cập minh chứng qua Drive. Chỉ chuyển hệ thống sử dụng sau khi Owner nghiệm thu. 
 ## Giới hạn
 Snapshot JSON tối đa 4 MiB, tệp mã hóa tối đa 6 MiB, 45 câu lệnh khôi phục trước audit; tăng trưởng cần sao lưu phân lô/ công cụ quản trị hạ tầng. Tệp chứng cứ 20 MiB/tệp, tối đa 10 tệp/lần. Khôi phục được thử tự động trên SQLite D1-compatible mới, không thử ghi trực tiếp vào CSDL thật. Hosting và Drive có hạn mức; không kích hoạt dịch vụ trả phí.
+
+## v0.8.0 — sao lưu minh chứng độc lập
+Owner mở Quản trị → Sao lưu và khôi phục → Danh sách file để sao lưu. Xuất manifest JSON từng trang, tải từng file dưới tên UUID.bin (giữ đúng tên này). Không đăng file/manifest lên kho công khai. Lưu mọi trang vào kho được Viện cho phép, ưu tiên ổ lưu trữ mã hóa độc lập; thực hiện lúc hệ thống không có người cập nhật. Đối chiếu số UUID duy nhất với tổng số file hiển thị. Chạy Node.js (không cần npm install):
+
+`node scripts/verify-evidence.mjs manifest.json /duong-dan/thu-muc-file`
+
+Chạy với từng manifest. Lỗi thiếu file, kích thước, SHA-256 làm mã thoát khác 0. Manifest ghi tên gốc, năm, KPI, SHA-256 và kích thước. File tải qua hệ thống được kiểm tra byte trước trả; file nguồn có thể bị thay đổi ngoài hệ thống nên Drive không phải WORM. Chưa có kho độc lập được cấp quyền, chưa bật lịch sao lưu tự động; bản sao DB là mã hóa và có cảnh báo 7 ngày/giới hạn số câu lệnh phục hồi. Không dùng thao tác khôi phục trên DB đang hoạt động.
