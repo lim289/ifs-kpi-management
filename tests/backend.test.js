@@ -6,7 +6,7 @@ import {createWorker} from '../worker/backend.js';
 const catalog=JSON.parse(fs.readFileSync(new URL('../web/catalog.private.json',import.meta.url),'utf8'));
 const initialMigration=fs.readFileSync(new URL('../drizzle/0000_initial.sql',import.meta.url),'utf8');
 const authMigration=fs.readFileSync(new URL('../drizzle/0001_local_auth.sql',import.meta.url),'utf8');
-const migration=initialMigration+authMigration;
+const migration=initialMigration+authMigration+fs.readFileSync(new URL('../drizzle/0002_drills.sql',import.meta.url),'utf8');
 class Statement{
  constructor(db,q,args=[]){this.db=db;this.q=q;this.args=args;}
  bind(...args){return new Statement(this.db,this.q,args);}
@@ -160,6 +160,14 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   const backupId=created.data.id,backup=remote.get(backupId);assert(backup?.bytes);
   assert((await call('/api/backup/list',owner)).data.files.some(f=>f.id===backupId));
   assert.equal((await call('/api/backup/verify',owner,{id:backupId})).data.verified,true);
+  assert.equal((await call('/api/backup/drill',dev,{id:backupId})).status,403);
+  const drill=await call('/api/backup/drill',owner,{id:backupId});
+  assert.equal(drill.data.verifiedTables,11);
+  assert.equal(drill.data.checked,3);
+  info.bytes=new Uint8Array(originalBytes.byteLength).fill(42).buffer;
+  assert.equal((await call('/api/backup/drill',owner,{id:backupId})).status,409);
+  info.bytes=originalBytes;
+  assert.equal(env.DB.raw.prepare('SELECT count(*) n FROM dr_accounts').get().n,0);
   assert.equal((await call('/api/backup/verify',dev,{id:backupId})).status,403);
   const downloaded=await worker.fetch(request('/api/backup/download/'+backupId,owner),env);assert.equal(downloaded.status,200);const encrypted=await downloaded.text();
   assert(!encrypted.includes(qaPassword)&&!encrypted.includes(qaUser)&&!encrypted.includes('mock-refresh-value')&&JSON.parse(encrypted).format==='IFS-KPI-ENCRYPTED-1');
@@ -318,4 +326,14 @@ test('annual target import atomically updates only a new year and rejects incomp
  const after=await get();assert.deepEqual(after.kpis.filter(k=>k.year===2027),before.kpis.filter(k=>k.year===2027));assert.equal(after.kpis.find(k=>k.year===2028&&k.code===changed.code).metrics[changed.index-1].target,changed.target);assert.equal(after.reports.length,0);
  const k=after.kpis.find(k=>k.year===2028);const report=await send(owner,'report',{id:crypto.randomUUID(),kpiId:k.id,lastReportId:null,values:k.metrics.map(()=>null),notes:'QA',date:'2028-01-01',fileIds:[]});assert.equal(report.status,200,JSON.stringify(report.data));
  const final=await get();assert.equal((await send(owner,'import-targets',{...input,expectedRevision:final.rev})).status,409);
+});
+test('isolated online drill uses four login sessions, rejects conflict and clears test data',async()=>{
+ const before=env.DB.raw.prepare('SELECT * FROM reports').all();
+ assert.equal((await call('/api/qa',dev,{step:'start'})).status,403);
+ const {run}=(await call('/api/qa',owner,{step:'start'})).data;
+ const calls=await Promise.all([0,1,2,3].map(index=>call('/api/qa',owner,{step:'send',index,run})));
+ assert.equal(calls.filter(r=>r.data.conflict).length,1,JSON.stringify(calls));
+ assert.deepEqual((await call('/api/qa',owner,{step:'finish',run})).data,{sessions:4,saved:3,distinct:3});
+ assert.deepEqual(env.DB.raw.prepare('SELECT * FROM reports').all(),before);
+ assert.equal(env.DB.raw.prepare('SELECT count(*) n FROM qa_accounts').get().n,0);
 });

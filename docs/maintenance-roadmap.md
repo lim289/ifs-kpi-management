@@ -13,3 +13,11 @@ The repository uses synthetic records. Deployment configuration and operational 
 - Validate mobile layouts and spreadsheet compatibility on physical devices.
 - Rehearse recovery with an isolated hosted database and synthetic files.
 - Evaluate unattended scheduling within free quotas.
+
+## v0.11.0 • Web, mobile and recovery drills
+- [x] Four concurrent test requests from one Owner browser. Each creates a disposable account and independent login session on isolated tables. Three distinct reports should persist and one stale write must be rejected. A cross-unit submission must fail. The finish step clears fixtures. A new run clears interrupted fixtures.
+- [x] Owner-only Drive rehearsal. Read and decrypt the selected snapshot, insert into eleven separate tables in the same D1 database, read back and remove in one batch. Compare every field. Verify up to three committed attachments within 25 MiB by SHA-256. Check the displayed numerator before declaring coverage.
+- [x] Standalone web manifest, small-screen layout, shared server state, bounded retry on unrelated revision races. No local offline queue.
+- [x] Automated tests for synthetic data and corrupt attachments. CSV is UTF-8 with BOM and comma separators. Use comma when importing manually.
+- [ ] Physical phones, desktop Excel, separate people behind the hosting gate and a full outage exercise on a second server remain acceptance checks. This drill does not simulate losing the server, keys or the Drive account.
+- [ ] Keep access restricted until the owner approves a specific audience. Existing hosting access and application permissions are separate. No external app store or new paid service is required by this release.

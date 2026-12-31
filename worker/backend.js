@@ -46,7 +46,7 @@ async function getActor(env,who){
 function auditStmt(env,a,action,detail){return sql(env,'INSERT INTO audit(id,actor_id,actor_label,action,detail,created_at) VALUES(?,?,?,?,?,?)',uuid(),a.id,actorLabel(a),action,typeof detail==='string'?detail:JSON.stringify(detail),iso());}
 async function commit(env,rev,stmts){
  try{return await env.DB.batch([sql(env,'UPDATE app_meta SET rev=CASE WHEN rev=? THEN rev+1 ELSE NULL END WHERE id=1',rev),...stmts]);}
- catch(e){if(String(e?.message).includes('NOT NULL constraint failed: app_meta.rev'))fail(409,'Dữ liệu vừa được cập nhật ở nơi khác. Tải lại và thử lại.');if(/UNIQUE constraint failed/.test(String(e?.message)))fail(409,'Dữ liệu đã tồn tại hoặc bị cập nhật đồng thời.');throw e;}
+ catch(e){if(String(e?.message).match(/NOT NULL constraint failed: (?:qa_)?app_meta[.]rev/)){const err=new HttpError(409,'Dữ liệu vừa được cập nhật ở nơi khác. Tải lại và thử lại.');err.revisionRace=true;throw err;}if(/UNIQUE constraint failed/.test(String(e?.message)))fail(409,'Dữ liệu đã tồn tại hoặc bị cập nhật đồng thời.');throw e;}
 }
 async function init(env,who,catalog){
  assert(who.email===ownerEmail(env),403,'Chỉ tài khoản Owner được khởi tạo.');
@@ -526,15 +526,106 @@ async function restoreEmpty(req,env,catalog,who){
  const entries=Object.entries(BACKUP_TABLES), counts=await env.DB.batch(entries.map(([table])=>sql(env,'SELECT count(*) AS n FROM '+table)));
  assert(counts.every(x=>x.results[0]?.n===0),409,'Cơ sở dữ liệu không trống. Không khôi phục ghi đè.');
  const st=[sql(env,'INSERT INTO app_meta(id,rev,initialized) VALUES(1,?,1) ON CONFLICT(id) DO UPDATE SET rev=CASE WHEN app_meta.initialized=0 AND app_meta.rev=0 THEN excluded.rev ELSE NULL END,initialized=1',snapshot.revision+1)];
- for(const {table,cols,data} of restoreChunks(snapshot.tables)){
-  const values=cols.map((_,i)=>"json_extract(value,'$["+i+"]')").join(',');
-  st.push(sql(env,'INSERT INTO '+table+'('+cols.join(',')+') SELECT '+values+' FROM json_each(?) ORDER BY CAST(key AS INTEGER)',data));
- }
+ st.push(...restoreStatements(env,snapshot));
  assert(st.length<=45,413,'Bản sao quá lớn để khôi phục nguyên tử trên hạ tầng hiện tại. Liên hệ quản trị kỹ thuật.');
  const owner=snapshot.tables.accounts.find(a=>a.role==='owner');
  st.push(auditStmt(env,owner,'Khôi phục từ bản sao mã hóa',{revision:snapshot.revision,createdAt:snapshot.createdAt}));
  // Any uniqueness/foreign-key error rolls back the entire transaction, including initialization.
  await env.DB.batch(st);return {restored:true,summary};
+}
+
+// Rehearse inside one D1 batch. No backup rows survive either success or rollback.
+async function rehearse(env,catalog,a,id){
+ const ctx=await backupContext(env,a),file=await readBackupFile(env,ctx,id);
+ const {snapshot,summary}=await decodeBackup(env,catalog,a,file.text);
+ const tables=Object.keys(BACKUP_TABLES);
+ const st=restoreStatements(env,snapshot,'dr_');
+ assert(summary.restoreReady&&st.length+2*tables.length<=44,413,'Cần tách bản sao để diễn tập.');
+ const count=st.length;
+ for(const t of tables)st.push(sql(env,'SELECT '+BACKUP_TABLES[t].join(',')+' FROM dr_'+t+' ORDER BY rowid'));
+ for(const t of [...tables].reverse())st.push(sql(env,'DELETE FROM dr_'+t));
+ const results=await env.DB.batch(st);
+ for(const [i,t] of tables.entries()){
+  const rows=results[count+i].results,source=snapshot.tables[t];
+  assert(rows.length===source.length&&rows.every((r,j)=>BACKUP_TABLES[t].every(c=>r[c]===source[j][c])),409,'Dữ liệu khôi phục không khớp.');
+ }
+ // Bound extra Drive reads and Worker memory on archives with many large attachments.
+ let checked=0,bytes=0;
+ for(const e of snapshot.tables.evidence){
+  if(e.state!=='committed')continue;
+  if(checked>=3||bytes+e.size>25*1024*1024)break;
+  await verifiedEvidence(env,ctx.token,e);
+  checked++;bytes+=e.size;
+ }
+ return {summary,name:file.info.name,verifiedTables:tables.length,checked,bytes};
+}
+function restoreStatements(env,snapshot,prefix=''){
+ const st=[];
+ for(const {table,cols,data} of restoreChunks(snapshot.tables)){
+  const values=cols.map((_,i)=>"json_extract(value,'$["+i+"]')").join(',');
+  st.push(sql(env,'INSERT INTO '+prefix+table+'('+cols.join(',')+') SELECT '+values+' FROM json_each(?) ORDER BY CAST(key AS INTEGER)',data));
+ }
+ return st;
+}
+// Only internal fixed SQL reaches this adapter. Reject every unknown relation.
+const labTables=['local_sessions','local_credentials','login_throttle','evidence','reviews','reports','audit','accounts','kpis','years','units','app_meta'];
+function labEnv(env){
+ const DB=env.DB;
+ return {LOCAL_AUTH_KEY:env.LOCAL_AUTH_KEY,DB:{
+  prepare(q){
+   const scoped=q.replace(/\b(FROM|JOIN|INTO|UPDATE)\s+(\w+)/gi,(m,op,t)=>{
+    if(t==='SET')return m;
+    assert(labTables.includes(t),500,'Bảng thử nghiệm không hợp lệ');
+    return op+' qa_'+t;
+   });
+   assert(scoped!==q,500,'Truy vấn ngoài phạm vi thử nghiệm');
+   return DB.prepare(scoped);
+  },batch:st=>DB.batch(st)
+ }};
+}
+async function drill(env,d){
+ const lab=labEnv(env),clear=()=>labTables.map(t=>sql(lab,'DELETE FROM '+t));
+ if(d.step==='start'){
+  const run=uuid(),st=[...clear(),sql(lab,'INSERT INTO app_meta VALUES(1,1,1)'),sql(lab,'INSERT INTO years VALUES(2099,0)')];
+  for(let i=0;i<3;i++){
+   const unit=run+i;
+   st.push(sql(lab,'INSERT INTO units VALUES(?,?)',unit,'{}'),
+    sql(lab,'INSERT INTO kpis VALUES(?,?,2099,?,?,?,?,1,NULL)',unit,unit,'QA'+i,i,'QA','[{"kind":"count","target":10}]'));
+  }
+  await lab.DB.batch(st);return {run};
+ }
+ assert(validUUID(d.run),400,'Mã thử không hợp lệ');
+ const run=d.run;
+ assert(await first(lab,'SELECT id FROM units WHERE id=?',run+'0'),409,'Đã hết lượt thử.');
+ if(d.step==='finish'){
+  const [r,s]=await lab.DB.batch([sql(lab,'SELECT actor_id,kpi_id FROM reports'),sql(lab,'SELECT count(*) AS n FROM local_sessions'),...clear()]);
+  return {saved:r.results.length,distinct:new Set(r.results.map(x=>x.actor_id)).size,sessions:s.results[0].n};
+ }
+ const i=d.index;
+ assert(d.step==='send'&&Number.isInteger(i)&&i>=0&&i<=3,400,'Sai lượt thử');
+ const id=run+i,username='qa.'+i+'@test',password=random(),now=iso();
+ await lab.DB.batch([
+  sql(lab,"INSERT INTO accounts(id,email,name,role,unit_id,created_at,auth_kind) VALUES(?,?,?,?,?,?,'local')",id,username,'QA '+i,i===3?'institute':'unit',i===3?null:id,now),
+  sql(lab,'INSERT INTO local_credentials VALUES(?,?,?,?,?)',id,username,await passwordHash(lab,username,password),now,now)
+ ]);
+ const url='https://qa.invalid/';
+ const res=await login(new Request(url,{method:'POST',body:JSON.stringify({username,password})}),lab);
+ const actor=await localActor(new Request(url,{headers:{Cookie:res.headers.get('Set-Cookie').split(';')[0]}}),lab);
+ assert(actor?.id===id,409,'Sai phiên thử');
+ const data={action:'report',id:uuid(),kpiId:run+(i%3),lastReportId:null,values:[i+1],date:'2099-01-01'};
+ if(i===1){
+  let denied=false;
+  try{await mutate(lab,actor,{...data,kpiId:run+'2'});}catch(e){if(e.status!==403)throw e;denied=true;}
+  assert(denied,409,'Lỗi phân quyền thử');
+ }
+ for(let retry=0;retry<4;retry++){
+  try{await mutate(lab,actor,data);return {saved:true,retry};}
+  catch(e){
+   if(e.status!==409)throw e;
+   if(await first(lab,'SELECT id FROM reports WHERE kpi_id=?',data.kpiId))return {conflict:true,retry};
+  }
+ }
+ fail(409,'Hết lượt thử lại');
 }
 
 async function api(req,env,catalog){
@@ -562,6 +653,8 @@ async function api(req,env,catalog){
  const tabActor=req.headers.get('X-IFS-Actor');if(tabActor!==null)assert(tabActor===a.id,409,'Phiên đăng nhập đã đổi ở tab khác. Tải lại trang.');
  if(path==='/api/state'&&req.method==='GET')return json(await state(env,a));
  if(path==='/api/revision'&&req.method==='GET')return json({revision:(await getMeta(env)).rev,actorId:a.id});
+ if(path==='/api/qa'&&req.method==='POST'){backupOwner(a);return json(await drill(env,await input(req)));}
+ if(path==='/api/backup/drill'&&req.method==='POST'){backupOwner(a);return json(await rehearse(env,catalog,a,(await input(req)).id));}
  if(path==='/api/backup/weekly'&&req.method==='POST')return json(await weeklyBackup(env,catalog,a));
  if(path==='/api/backup/create'&&req.method==='POST')return json(await createBackup(env,catalog,a));
  if(path==='/api/backup/list'&&req.method==='GET')return json(await listBackups(env,a));
@@ -569,7 +662,16 @@ async function api(req,env,catalog){
  if(path==='/api/backup/verify'&&req.method==='POST'){const d=await input(req),ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,d.id),{summary}=await decodeBackup(env,catalog,a,f.text);return json({verified:true,name:f.info.name,summary});}
  if(path.startsWith('/api/backup/download/')&&req.method==='GET'){const ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,path.slice('/api/backup/download/'.length));await decodeBackup(env,catalog,a,f.text);return new Response(f.text,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.info.name)}});}
 
- if(path==='/api/mutate'&&req.method==='POST')return json(await mutate(env,a,await input(req)));
+ if(path==='/api/mutate'&&req.method==='POST'){
+  const data=await input(req);
+  for(let attempt=0;;attempt++){
+   try{return json(await mutate(env,a,data));}
+   catch(e){
+    // Reread ACLs, year, latest report and all fields before attempting the same report ID.
+    if(attempt>=2||data.action!=='report'||!e.revisionRace)throw e;
+   }
+  }
+ }
  if(path==='/api/upload'&&req.method==='POST')return json(await upload(req,env,a));
  if(path.startsWith('/api/evidence/')&&req.method==='GET')return downloadEvidence(env,a,path.slice('/api/evidence/'.length));
  if(path==='/api/drive/config'&&req.method==='POST'){await saveDriveConfig(env,a,await input(req));return json({ok:true});}
@@ -583,7 +685,7 @@ export function createWorker(assets,catalog){return {async fetch(req,env){
  if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Phương thức không hỗ trợ'},405);
  const asset=assets[u.pathname==='/'?'/index.html':u.pathname];if(!asset)return json({error:'Không tìm thấy trang'},404);
  // HTML/CSS/client JS expose no KPI catalog, identities, tokens, or records.
- return new Response(req.method==='HEAD'?null:asset.content,{headers:{...safeHeaders,'Content-Type':asset.type}});
+ return new Response(req.method==='HEAD'?null:asset.binary?unb64(asset.content):asset.content,{headers:{...safeHeaders,'Content-Type':asset.type}});
  }catch(e){const status=e instanceof HttpError?e.status:500;const message=e instanceof HttpError?e.message:'Lỗi máy chủ. Vui lòng thử lại hoặc báo quản trị kỹ thuật.';if(status===500)console.error('IFS KPI backend failure',e?.name||'Error');if(u.pathname==='/api/drive/callback')return new Response(message+' Quay lại trang chính để tiếp tục.',{status,headers:{...safeHeaders,'Content-Type':'text/plain; charset=utf-8'}});return json({error:message},status);}
  }};}
 export { identity,validEmail,metricsCheck,valuesCheck,dateCheck,postGuard,MAX_FILE,MAX_FILES };
