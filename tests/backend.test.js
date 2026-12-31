@@ -534,3 +534,15 @@ test('shared unit account: optional change, repeated login, reset, replacement a
  assert.equal((await issue('replacement')).status,200);
  assert.equal((await toggle()).status,409);
 });
+
+test('successful shared sign-ins do not consume the failure budget',async()=>{
+ const local={...env,DB:new D1()};
+ const post=(path,user,data)=>worker.fetch(request('/api/'+path,user,data),local);
+ await post('init',owner,{});
+ const c=(await (await post('mutate',owner,{action:'create-account',name:'Group',username:'shared.unit',role:'unit',unitId:'CL'})).json()).credential;
+ const wrong=()=>post('login',null,{...c,password:'wrong'});
+ for(let i=0;i<5;i++)assert.equal((await wrong()).status,401);
+ for(let i=0;i<8;i++)assert.equal((await post('login',null,c)).status,200);
+ assert.equal((await wrong()).status,401);
+ assert.equal((await wrong()).status,429);
+});

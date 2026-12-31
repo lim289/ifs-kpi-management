@@ -58,3 +58,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #cc
 }
 @media(display-mode:standalone){.side-footer .install-note{display:none}}
 .nav .nav-password{background:transparent;color:inherit;border:0;justify-content:flex-start;width:100%}.admin-row{flex-wrap:wrap}.form-field[hidden]{display:none!important}
+
+.lim-credit{display:block;font-size:12px;line-height:1.5;font-weight:400;letter-spacing:.01em}
+.lim-credit strong{font-weight:650;letter-spacing:.025em}
+.login-panel .lim-credit{margin-top:18px;text-align:right;color:#546c64}
+.side-footer .lim-credit{color:#b3cfc5}
+.side-footer .lim-credit strong{color:#e2f2ec}
+.side-footer p{margin-bottom:3px}

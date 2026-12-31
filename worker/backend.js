@@ -263,8 +263,9 @@ async function login(req,env){
  const d=await input(req),username=normalizeUsername(d.username),password=typeof d.password==='string'?d.password:'';
  assert(validUsername(username)&&password.length<=128,401,'Tên đăng nhập hoặc mật khẩu không đúng.');
  const bucket=Math.floor(Date.now()/900000);
- await throttle(env,'ip:'+await sha(req.headers.get('CF-Connecting-IP')||'unknown'),bucket,40);
- await throttle(env,'user:'+await sha(username),bucket,6);
+ const ipKey='ip:'+await sha(req.headers.get('CF-Connecting-IP')||'unknown'),userKey='user:'+await sha(username);
+ await throttle(env,ipKey,bucket,40);
+ await throttle(env,userKey,bucket,6);
  await sql(env,'DELETE FROM login_throttle WHERE bucket<?',bucket-1).run();
  const ac=await first(env,"SELECT a.*,lc.username,lc.password_mac FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE lc.username=? AND a.auth_kind='local'",username);
  const mac=await passwordHash(env,username,password,ac?.password_mac??'legacy');
@@ -275,7 +276,11 @@ async function login(req,env){
  const token=random(),hash=await sha(token),now=Math.floor(Date.now()/1000);
  const result=await sql(env,'INSERT INTO local_sessions(token_hash,account_id,expires_at,created_at) SELECT ?,a.id,?,? FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=? AND a.active=1 AND lc.password_mac=?',hash,now+SESSION_AGE,iso(),ac.id,mac).run();
  assert(result.meta?.changes===1,401,'Tên đăng nhập hoặc mật khẩu không đúng.');
- await sql(env,'DELETE FROM local_sessions WHERE expires_at<=?',now).run();
+ // Release only this successful attempt. Keep earlier failures and any concurrent attempts.
+ await env.DB.batch([
+  sql(env,'UPDATE login_throttle SET attempts=attempts-1 WHERE key IN (?,?) AND bucket=? AND attempts>0',ipKey,userKey,bucket),
+  sql(env,'DELETE FROM local_sessions WHERE expires_at<=?',now)
+ ]);
  const previous=cookieToken(req);if(previous)await sql(env,'DELETE FROM local_sessions WHERE token_hash=?',await sha(previous)).run();
  await auditStmt(env,ac,'Đăng nhập thành công',{method:'local'}).run();
  const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie(token));return r;
