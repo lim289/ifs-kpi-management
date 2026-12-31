@@ -37,4 +37,11 @@ The repository uses synthetic records. Deployment configuration and operational 
 - [x] Worker activated. Verified the institutional sign-in page in two browser sessions, plus mobile installation guidance on the new hostname.
 - [x] Local automated tests cover temporary username login, separate sessions, shared mock data, stale writes and logout.
 - [x] Live sign-in through the Worker with a temporary unit account. Dashboard listed all 77 entries. Logout survived reload. Locked account rejected on subsequent login. No report submitted.
-- [ ] Verify physical-device installation and attachment round trip through the new host. Keep the original website and Drive configuration intact.
+- [ ] Verify installation and standalone launch on physical iOS and Android devices. Keep the original website and Drive configuration intact.
+
+## v0.13.0 • 31/12/2026
+
+- [x] Cloudflare → Drive → Cloudflare. A temporary unit account posted two reports on an isolated QA item. TXT and CSV contents matched on download. The 19 MiB binary matched byte for byte. The client rejected a 21 MiB file.
+- [x] A separate administrator session saw all six QA attachments including the three new files. Re-archived the test item and locked the test account. Compared every KPI row to the initial snapshot. All rows matched, with 77 active official indicators and no official reports added.
+- [x] Measured page and detail widths in Chrome at 320, 390 and 430 CSS pixels. Kept installation available after sign-in, added connectivity warnings and guarded pending submissions. Added regression coverage for logout with a mobile menu left open after resizing.
+- [ ] Test switching networks during a real upload, then retry and confirm a single report. Check physical-device installation, launch, file selection, backgrounding and logout before distributing accounts.

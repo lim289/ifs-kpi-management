@@ -26,3 +26,25 @@ test('offline shell intercepts only start-page navigation',()=>{
   assert.equal(intercepted,['/','/index.html'].includes(url));
  }
 });
+test('install prompt survives a remount, offline and exit warnings reflect actual state',()=>{
+ const src=readFileSync('web/app.js','utf8'),handlers={},status={};
+ let button={},prevented=0;
+ const ctx={navigator:{onLine:false},window:{addEventListener:(k,f)=>handlers[k]=f},document:{getElementById:id=>id==='install-ifs'?button:status},actor:null};
+ vm.runInNewContext(src.slice(src.indexOf('let installEvent;'),src.indexOf('const installHelp=')),ctx);
+ const event={preventDefault(){prevented++}};
+ handlers.beforeinstallprompt(event);
+ button={hidden:true};vm.runInNewContext('enableInstall()',ctx);assert.equal(button.hidden,false);
+ handlers.appinstalled();assert.equal(button.hidden,true);
+ handlers.offline();assert.equal(status.hidden,false);
+ ctx.navigator.onLine=true;handlers.online();assert.equal(status.hidden,true);
+ handlers.beforeunload(event);assert.equal(prevented,1);
+ vm.runInNewContext('sendingReport=true',ctx);handlers.beforeunload(event);assert.equal(prevented,2);
+});
+test('open menu closes without swallowing logout on resize',async()=>{
+ const src=readFileSync('web/app.js','utf8');
+ let closed=false,action;
+ const ctx={sendingReport:false,interactionBusy:0,$:s=>s==='.sidebar.open'?{classList:{remove:()=>closed=true}}:null,run:a=>action=a};
+ const handler=vm.runInNewContext('(async e=>{'+src.slice(src.indexOf(' const menu=$(\'.sidebar.open\');'),src.indexOf(' if(b.tagName==='))+' run(a)})',ctx);
+ await handler({target:{closest:sel=>sel==='[data-action]'?{dataset:{action:'logout'}}:null}});
+ assert.ok(closed);assert.equal(action,'logout');
+});
