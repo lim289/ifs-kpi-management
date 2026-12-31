@@ -13,3 +13,5 @@
  .admin-grid .table-wrap{overflow-x:auto}
  .drawer,.modal{max-height:100dvh;overflow-y:auto}
 }
+
+@media(max-width:760px){.top-actions{flex-wrap:wrap;justify-content:flex-end}.top-actions .btn.text{padding:6px;font-size:12px}.top-actions select{max-width:100%}}
