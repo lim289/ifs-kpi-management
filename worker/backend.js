@@ -42,7 +42,7 @@ const mapAccount=a=>({archived:a.principal==="archived:"+a.id,id:a.id,previewOnl
 async function getActor(env,who){
  const a=await first(env,"SELECT * FROM accounts WHERE email=? AND principal=? AND active=1 AND auth_kind='site'",who.email,who.principal);
  assert(a,403,'Tài khoản chưa được cấp quyền, chưa kích hoạt hoặc đã khóa.');
- if(a.role==='owner')assert(who.email===ownerEmail(env),403,'Owner không hợp lệ.');
+ if(a.role==='owner')assert(who.email===ownerEmail(env),403,'quản trị viên không hợp lệ.');
  return a;
 }
 function auditStmt(env,a,action,detail){return sql(env,'INSERT INTO audit(id,actor_id,actor_label,action,detail,created_at) VALUES(?,?,?,?,?,?)',uuid(),a.id,a.username?actorLabel(a)+' ('+a.username+')':actorLabel(a),action,typeof detail==='string'?detail:JSON.stringify(detail),iso());}
@@ -51,7 +51,7 @@ async function commit(env,rev,stmts){
  catch(e){if(String(e?.message).match(/NOT NULL constraint failed: (?:qa_)?app_meta[.]rev/)){const err=new HttpError(409,'Dữ liệu vừa được cập nhật ở nơi khác. Tải lại và thử lại.');err.revisionRace=true;throw err;}if(/UNIQUE constraint failed/.test(String(e?.message)))fail(409,'Dữ liệu đã tồn tại hoặc bị cập nhật đồng thời.');throw e;}
 }
 async function init(env,who,catalog){
- assert(who.email===ownerEmail(env),403,'Chỉ tài khoản Owner được khởi tạo.');
+ assert(who.email===ownerEmail(env),403,'Không có quyền thực hiện thao tác này.');
  // An explicit POST by the verified Owner seeds only the canonical catalog; no sample progress.
  await sql(env,'INSERT OR IGNORE INTO app_meta(id,rev,initialized) VALUES(1,0,0)').run();
  const meta=await getMeta(env);
@@ -66,7 +66,7 @@ async function init(env,who,catalog){
 }
 async function activate(env,who){
  const a=await first(env,"SELECT * FROM accounts WHERE email=? AND active=1 AND auth_kind='site'",who.email);assert(a,403,'Email chưa được cấp tài khoản trong IFS KPI.');
- if(a.role==='owner')assert(who.email===ownerEmail(env),403,'Owner không hợp lệ');
+ if(a.role==='owner')assert(who.email===ownerEmail(env),403,'quản trị viên không hợp lệ');
  if(a.principal){assert(a.principal===who.principal,403,'Danh tính không khớp tài khoản đã kích hoạt.');return;}
  const meta=await getMeta(env);
  await commit(env,meta.rev,[sql(env,'UPDATE accounts SET principal=? WHERE id=? AND principal IS NULL AND active=1',who.principal,a.id),auditStmt(env,a,'Kích hoạt tài khoản','Đăng nhập và gắn danh tính đã xác thực')]);
@@ -84,7 +84,7 @@ async function state(env,a){
  sql(env,'SELECT e.id,e.report_id,e.name,e.size,e.mime FROM evidence e JOIN kpis k ON k.id=e.kpi_id'+evidenceWhere+' ORDER BY e.created_at',...(unit?[unit]:[])),
  sql(env,'SELECT r.* FROM reviews r JOIN kpis k ON k.id=r.kpi_id'+visible+' ORDER BY r.created_at,r.rowid'),
  admin(a)?sql(env,"SELECT a.*,lc.username FROM accounts a LEFT JOIN local_credentials lc ON lc.account_id=a.id"+(a.role==='dev'?" WHERE a.role<>'owner'":'')+' ORDER BY a.created_at'):sql(env,'SELECT a.*,lc.username FROM accounts a LEFT JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=?',a.id),
- admin(a)?sql(env,'SELECT * FROM audit ORDER BY created_at DESC,rowid DESC LIMIT 1000'):sql(env,'SELECT * FROM audit WHERE 0'),
+ a.role==='owner'?sql(env,'SELECT * FROM audit ORDER BY created_at DESC,rowid DESC LIMIT 1000'):sql(env,'SELECT * FROM audit WHERE 0'),
  sql(env,'SELECT rev FROM app_meta WHERE id=1'),
  sql(env,'SELECT google_email,connected_at,root_id FROM drive_config WHERE id=1')
  ]);
@@ -98,8 +98,8 @@ async function writableKpi(env,id,a,role){
  assert(k,404,'Không tìm thấy KPI');
  assert(!k.locked,409,'Năm KPI đã khóa.');
  if(role==='reporter')assert(k.active&&(a.role==='unit'?a.unit_id===k.unit_id:['owner','dev','institute'].includes(a.role)),403,'Không có quyền cập nhật KPI này.');
- if(role==='reviewer')assert(admin(a)&&k.active,403,'Chỉ Owner hoặc Dev được nhận xét KPI đang hoạt động.');
- if(role==='admin')assert(admin(a),403,'Chỉ Dev/Owner được quản trị KPI.');
+ if(role==='reviewer')assert(admin(a)&&k.active,403,'Không có quyền thực hiện thao tác này.');
+ if(role==='admin')assert(admin(a),403,'Không có quyền thực hiện thao tác này.');
  return k;
 }
 function metricsCheck(metrics){
@@ -148,7 +148,7 @@ async function mutate(env,a,d){
  }else if(action==='resolve'){
   const k=await writableKpi(env,d.kpiId,a,'reviewer');const r=await first(env,'SELECT * FROM reviews WHERE id=? AND kpi_id=?',d.id,k.id);assert(r?.type==='request',404,'Không tìm thấy yêu cầu');if(r.status==='resolved')return{duplicate:true};st=[sql(env,"UPDATE reviews SET status='resolved',resolved_at=?,resolved_by=? WHERE id=?",iso(),a.id,r.id)];label='Đóng yêu cầu';detail={kpi:k.code,reviewId:r.id};
  }else{
-  assert(admin(a),403,'Chỉ Dev/Owner được thực hiện thao tác quản trị.');
+  assert(admin(a),403,'Không có quyền thực hiện thao tác này.');
   if(action==='create-account'){
    const name=clean(d.name,150),role=d.role;assert(name,400,'Nhập tên hiển thị.');assert(['unit','institute','dev'].includes(role)&&(role!=='dev'||a.role==='owner'),403,'Không được cấp vai trò này.');
    const uid=role==='unit'?d.unitId:null;assert(role!=='unit'||!!await first(env,'SELECT id FROM units WHERE id=?',uid),400,'Đơn vị không hợp lệ.');
@@ -296,9 +296,9 @@ async function logout(req,env){
 }
 async function encryptionKey(env){assert(typeof env.DRIVE_TOKEN_KEY==='string',503,'Khóa bảo mật Drive chưa được thiết lập.');let raw;try{raw=unb64(env.DRIVE_TOKEN_KEY)}catch{fail(503,'Khóa bảo mật Drive không hợp lệ.');}assert(raw.length===32,503,'Khóa bảo mật Drive không hợp lệ.');return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);}
 async function encrypt(env,text){const iv=crypto.getRandomValues(new Uint8Array(12));return b64(iv)+'.'+b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await encryptionKey(env),enc.encode(text))));}
-async function decrypt(env,data){const [iv,ct]=String(data).split('.');try{return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv)},await encryptionKey(env),unb64(ct)));}catch{fail(503,'Không đọc được cấu hình bảo mật Drive; liên hệ Owner.');}}
+async function decrypt(env,data){const [iv,ct]=String(data).split('.');try{return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv)},await encryptionKey(env),unb64(ct)));}catch{fail(503,'Không đọc được cấu hình bảo mật Drive; liên hệ quản trị viên.');}}
 async function config(env){return first(env,'SELECT * FROM drive_config WHERE id=1');}
-function ownerOnly(a){assert(a.role==='owner',403,'Chỉ Owner được kết nối hoặc kiểm tra Drive.');}
+function ownerOnly(a){assert(a.role==='owner',403,'Không có quyền thực hiện thao tác này.');}
 async function saveDriveConfig(env,a,d){
  ownerOnly(a);const c=await config(env);assert(!c?.refresh_enc,409,'Drive đã kết nối. Không thay OAuth client vì các minh chứng cũ có thể mất quyền truy cập.');
  const ci=clean(d.clientId,300),cs=clean(d.clientSecret,500);assert(/^[a-zA-Z0-9_.-]+\.apps\.googleusercontent\.com$/.test(ci)&&cs.length>=10,400,'OAuth Client ID hoặc Client Secret không hợp lệ.');
@@ -315,7 +315,7 @@ async function oauthStart(env,a){
 async function tokenRequest(body){
  let r;try{r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});}catch{fail(502,'Không kết nối được máy chủ xác thực Google.');}
  let d={};try{d=await r.json();}catch{}
- assert(r.ok&&typeof d.access_token==='string',502,'Google từ chối token hoặc quyền đã hết hạn. Owner cần cấp quyền lại.');return d;
+ assert(r.ok&&typeof d.access_token==='string',502,'Google từ chối token hoặc quyền đã hết hạn. Quản trị viên cần cấp quyền lại.');return d;
 }
 async function accessToken(env,c){
  assert(validEmail(expectedDrive(env))&&c?.google_email===expectedDrive(env)&&c.refresh_enc,503,'Drive chưa được kết nối. Chưa thể nộp tệp minh chứng.');
@@ -338,7 +338,7 @@ async function ensureFolder(env,token,pathKey,name,parent=null){
   const r=await fetch('https://www.googleapis.com/drive/v3/files?fields=id,name,mimeType,parents,trashed,appProperties',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(metadata)});
   if(r.ok)f=await r.json();else if(r.status===409)f=await driveInfo(token,id);else fail(502,'Không tạo được thư mục minh chứng trên Drive ('+r.status+').');
  }
- assert(f&&f.id===id&&!f.trashed&&f.mimeType==='application/vnd.google-apps.folder'&&f.appProperties?.ifsPath===pathKey&&(!parent||f.parents?.includes(parent)),409,'Thư mục minh chứng đã bị di chuyển hoặc thay đổi. Owner cần kiểm tra Drive.');
+ assert(f&&f.id===id&&!f.trashed&&f.mimeType==='application/vnd.google-apps.folder'&&f.appProperties?.ifsPath===pathKey&&(!parent||f.parents?.includes(parent)),409,'Thư mục minh chứng đã bị di chuyển hoặc thay đổi. Quản trị viên cần kiểm tra Drive.');
  return id;
 }
 async function oauthCallback(req,env,who){
@@ -346,7 +346,7 @@ async function oauthCallback(req,env,who){
  assert(!p.get('error'),400,'Google chưa cấp quyền Drive. Vui lòng quay lại hệ thống.');
  const s=p.get('state'),code=p.get('code');assert(s&&code&&s.length<150&&code.length<3000,400,'Thiếu mã xác thực Google.');
  const stateHash=await sha(s),row=await first(env,'SELECT * FROM oauth_states WHERE state_hash=?',stateHash);
- assert(row&&row.principal===a.principal&&row.expires_at>Date.now(),400,'Phiên cấp quyền hết hạn hoặc không đúng Owner.');
+ assert(row&&row.principal===a.principal&&row.expires_at>Date.now(),400,'Phiên cấp quyền hết hạn hoặc không đúng quản trị viên.');
  const consumed=await sql(env,'DELETE FROM oauth_states WHERE state_hash=? AND principal=? AND expires_at>?',stateHash,a.principal,Date.now()).run();assert(consumed.meta.changes===1,409,'Phiên cấp quyền đã được sử dụng.');
  const c=await config(env);assert(c,409,'Chưa có cấu hình OAuth');
  const t=await tokenRequest({code,client_id:c.client_id,client_secret:await decrypt(env,c.client_secret_enc),redirect_uri:siteOrigin(env)+'/api/drive/callback',code_verifier:await decrypt(env,row.verifier_enc),grant_type:'authorization_code'});
@@ -416,7 +416,7 @@ async function downloadEvidence(env,a,id){
 }
 async function evidenceMeta(token,e){
  const info=await driveInfo(token,e.drive_id);
- assert(info&&!info.trashed&&Number(info.size)===e.size&&e.size<=MAX_FILE&&info.appProperties?.ifsEvidence===e.id&&info.appProperties?.sha256===e.sha256,409,'Minh chứng trên Drive đã mất hoặc thay đổi; liên hệ Owner.');
+ assert(info&&!info.trashed&&Number(info.size)===e.size&&e.size<=MAX_FILE&&info.appProperties?.ifsEvidence===e.id&&info.appProperties?.sha256===e.sha256,409,'Minh chứng trên Drive đã mất hoặc thay đổi; liên hệ quản trị viên.');
  return info;
 }
 async function verifiedEvidence(env,token,e){
@@ -450,7 +450,7 @@ const BACKUP_TABLES={
 };
 const BACKUP_FORMAT='IFS-KPI-ENCRYPTED-1', BACKUP_MAX=4*1024*1024, BACKUP_FILE_MAX=6*1024*1024;
 const BACKUP_CONFIRM='KHOI PHUC CO SO DU LIEU TRONG';
-function backupOwner(a){assert(a?.role==='owner'&&a.auth_kind==='site',403,'Chỉ Owner được sao lưu hoặc kiểm tra bản sao.');}
+function backupOwner(a){assert(a?.role==='owner'&&a.auth_kind==='site',403,'Không có quyền thực hiện thao tác này.');}
 // A single JSON parameter per chunk avoids the 90-parameter restore bottleneck.
 function* restoreChunks(t){
  for(const [table,cols] of Object.entries(BACKUP_TABLES)){
@@ -477,7 +477,7 @@ async function checkSnapshot(s,catalog,env,who){
   }
  }
  const t=s.tables,owner=t.accounts.filter(a=>a.role==='owner');
- assert(owner.length===1&&owner[0].email===ownerEmail(env)&&owner[0].principal===who.principal&&owner[0].active===1&&owner[0].auth_kind==='site',403,'Bản sao không thuộc Owner của hệ thống này.');
+ assert(owner.length===1&&owner[0].email===ownerEmail(env)&&owner[0].principal===who.principal&&owner[0].active===1&&owner[0].auth_kind==='site',403,'Bản sao không thuộc quản trị viên của hệ thống này.');
  const ids=(table,key='id')=>new Set(t[table].map(r=>r[key]));
  const units=ids('units'),years=ids('years','year'),accounts=ids('accounts'),kpis=ids('kpis'),reports=ids('reports');
  const km=new Map(t.kpis.map(r=>[r.id,r])),rm=new Map(t.reports.map(r=>[r.id,r])),am=new Map(t.accounts.map(r=>[r.id,r]));
@@ -542,7 +542,7 @@ async function weeklyBackup(env,catalog,a){
  backupOwner(a);
  const now=Date.now(),week=new Date(now-7*86400000).toISOString(),retry=new Date(now-3600000).toISOString();
  const claim=await sql(env,"INSERT INTO audit(id,actor_id,actor_label,action,detail,created_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM audit WHERE (action=? AND created_at>=?) OR (action=? AND created_at>=?))",
-  uuid(),a.id,actorLabel(a),'Kiểm tra sao lưu tuần','Owner mở hệ thống',iso(),'Tạo bản sao lưu mã hóa',week,'Kiểm tra sao lưu tuần',retry).run();
+  uuid(),a.id,actorLabel(a),'Kiểm tra sao lưu tuần','quản trị viên mở hệ thống',iso(),'Tạo bản sao lưu mã hóa',week,'Kiểm tra sao lưu tuần',retry).run();
  if(!claim.meta.changes)return {skipped:true};
  try{return await createBackup(env,catalog,a);}
  catch(e){await auditStmt(env,a,'Sao lưu tuần thất bại','Kiểm tra kết nối Drive và giới hạn bản sao.').run();throw e;}
@@ -554,7 +554,7 @@ async function listBackups(env,a){
  return {nextPage:!!d.nextPageToken,files:(d.files||[]).map(f=>({id:f.id,name:f.name,size:Number(f.size),createdAt:f.createdTime}))};
 }
 async function restoreEmpty(req,env,catalog,who){
- assert(who&&who.email===ownerEmail(env),403,'Chỉ Owner được khôi phục.');
+ assert(who&&who.email===ownerEmail(env),403,'Không có quyền thực hiện thao tác này.');
  const meta=await getMeta(env);assert(!meta.initialized&&meta.rev===0,409,'Cơ sở dữ liệu đang hoạt động. Không cho ghi đè.');
  const length=Number(req.headers.get('Content-Length')||0);assert(length<=BACKUP_FILE_MAX+100000,413,'Tệp sao lưu quá lớn.');
  const form=await req.formData(),file=form.get('backup');
@@ -681,7 +681,7 @@ async function api(req,env,catalog){
  const hasCookie=cookieToken(req)!==null,local=hasCookie?await localActor(req,env):null,who=hasCookie?null:identity(req,false);
  if(path==='/api/session'&&req.method==='GET'){
   const meta=await getMeta(env);
-  assert(validEmail(ownerEmail(env)),503,'Chưa cấu hình email Owner.');
+  assert(validEmail(ownerEmail(env)),503,'Chưa cấu hình email quản trị viên.');
   if(!meta.initialized)return json({initialized:false,canInitialize:!!who&&who.email===ownerEmail(env)});
   if(local)return json({initialized:true,authorized:true,authKind:'local'});
   if(!who)return json({initialized:true,authorized:false,localLogin:true});
@@ -689,7 +689,7 @@ async function api(req,env,catalog){
   return json({initialized:true,canActivate:!!a&&!a.principal,authorized:!!a&&a.principal===who.principal&&(a.role!=='owner'||who.email===ownerEmail(env)),email:who.email,authKind:'site',localLogin:true});
  }
  if(path==='/api/backup/restore'&&req.method==='POST')return json(await restoreEmpty(req,env,catalog,who));
- if(path==='/api/init'&&req.method==='POST'){assert(who,401,'Cần đăng nhập Owner.');await init(env,who,catalog);return json({ok:true});}
+ if(path==='/api/init'&&req.method==='POST'){assert(who,401,'Cần đăng nhập quản trị viên.');await init(env,who,catalog);return json({ok:true});}
  if(path==='/api/activate'&&req.method==='POST'){assert(who,401,'Cần đăng nhập email đã cấp.');await activate(env,who);return json({ok:true});}
  assert(local||who,401,'Cần đăng nhập bằng tài khoản được cấp quyền.');
  const a=local||await getActor(env,who);
@@ -700,7 +700,7 @@ async function api(req,env,catalog){
  if(mutation){
   const d=mutation;
   if(d.action==='change-password'){
-   assert(local&&a.username,403,'Mật khẩu Owner do nhà cung cấp đăng nhập quản lý.');
+   assert(local&&a.username,403,'Mật khẩu quản trị viên do nhà cung cấp đăng nhập quản lý.');
    const rev=(await getMeta(env)).rev;
    await throttle(env,'change:'+a.id,Math.floor(Date.now()/900000),6);
    const row=await first(env,'SELECT password_mac FROM local_credentials WHERE account_id=?',a.id);
@@ -712,10 +712,24 @@ async function api(req,env,catalog){
   }
  }
  if(path==='/api/audit'&&req.method==='GET'){
-  assert(a.role==='owner',403,'Chỉ Owner.');
+  assert(a.role==='owner',403,'Không có quyền thực hiện thao tác này.');
   const before=Number(u.searchParams.get('before')||Number.MAX_SAFE_INTEGER);
   assert(Number.isSafeInteger(before)&&before>0,400,'Trang không hợp lệ.');
-  const q=await sql(env,'SELECT t.rowid AS cursor,t.actor_label AS actor,t.action,t.detail,t.created_at AS createdAt,t.actor_id AS actorId,c.username FROM audit t LEFT JOIN local_credentials c ON c.account_id=t.actor_id WHERE t.rowid<? ORDER BY t.rowid DESC LIMIT 101',before).all();
+  const clauses=['t.rowid<?'],args=[before];
+  const actorId=u.searchParams.get('actorId'),action=u.searchParams.get('action')?.trim();
+  if(actorId){clauses.push('t.actor_id=?');args.push(actorId);}
+  if(action){clauses.push('instr(t.action,?)>0');args.push(action);}
+  let start;
+  for(const key of ['from','to']){
+   const date=u.searchParams.get(key);if(!date)continue;
+   const day=Date.parse(date+'T00:00:00Z');
+   assert(/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(day)&&new Date(day).toISOString().startsWith(date),400,'Ngày không hợp lệ.');
+   if(key==='from')start=day;
+   assert(start===undefined||start<=day,400,'Ngày kết thúc phải từ ngày bắt đầu.');
+   clauses.push(key==='from'?'t.created_at>=?':'t.created_at<?');
+   args.push(new Date(day-7*3600000+(key==='to'?86400000:0)).toISOString());
+  }
+  const q=await sql(env,'SELECT t.rowid AS cursor,t.actor_label AS actor,t.action,t.detail,t.created_at AS createdAt,t.actor_id AS actorId,c.username FROM audit t LEFT JOIN local_credentials c ON c.account_id=t.actor_id WHERE '+clauses.join(' AND ')+' ORDER BY t.rowid DESC LIMIT 101',...args).all();
   return json({rows:q.results.slice(0,100),next:q.results.length>100?q.results[99].cursor:null});
  }
  assert(!previewOnly(a),403,'Tài khoản thử chỉ được xem KPI.');

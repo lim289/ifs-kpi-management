@@ -48,3 +48,50 @@ test('sign-in is username and password only',()=>{
  assert.deepEqual([...form.matchAll(/name="([^"]+)"/g)].map(m=>m[1]),['username','password']);
  assert(!src.includes('credential.activation'));
 });
+
+test('draft scoped to account and KPI, excludes files, blocks stale data, clears on signout',()=>{
+ const store=new Map(),sessionStorage={getItem:k=>store.get(k),setItem:(k,v)=>{store.set(k,v);sessionStorage[k]=v;},removeItem:k=>{store.delete(k);delete sessionStorage[k];}};
+ const ctx={sessionStorage,s:{reports:[]},actor:{id:'user1'},M,btn:()=>'',document:{createElement:()=>({})}};
+ vm.runInNewContext(src.slice(src.indexOf('function clearDrafts'),src.indexOf('function draftRisk')),ctx);
+ const k={id:'r',year:2027,metrics:[]};
+ function open(k){
+  const notes={name:'notes',value:''},submit={disabled:false},note={after(){}};
+  const f={dataset:{},insertAdjacentHTML(){},querySelectorAll:q=>{assert(q.includes(':not([type=file])'));return [notes];},querySelector:q=>q.includes('submit')?submit:note,addEventListener:(e,cb)=>f.save=cb};
+  ctx.bindDraft(f,k);return {f,notes,submit};
+ }
+ const a=open(k);a.notes.value='nháp';a.f.save();assert.equal(open(k).notes.value,'nháp');
+ assert.equal(open({...k,id:'other'}).notes.value,'');
+ ctx.actor.id='user2';assert.equal(open(k).notes.value,'');ctx.actor.id='user1';
+ ctx.s.reports.push({id:'new',kpiId:k.id});assert(open(k).submit.disabled);
+ ctx.clearDrafts();assert.equal(store.size,0);
+});
+test('management workbook has three sheets, respects selection, stores formula-like text literally',async()=>{
+ const s=M.initial(catalog,false);let result;
+ const ctx={s,M,actor:{role:'dev'},year:2027,Blob,TextEncoder,download:b=>result=b};
+ vm.runInNewContext(src.slice(src.indexOf('function managementButton'),src.indexOf('function dashboard')),ctx);
+ const items=s.kpis.filter(k=>k.unitId===s.units[0].id);
+ assert.equal(ctx.summaryRows(items).length,2);
+ ctx.managementExport(items,[['Tên'],...items.map(()=>['=1+1 & <a>'])]);
+ const data=Buffer.from(await result.arrayBuffer());assert.equal(data.readUInt32LE(),0x04034b50);
+ assert(data.includes('sheet3.xml'));assert(data.includes('=1+1 &amp; &lt;a&gt;'));assert(!data.includes('<f>'));
+});
+test('rendered login, Dev, institute and unit screens omit private identity and history links',()=>{
+ const app={},state=M.initial(catalog,false);
+ state.drive={connected:true};state.accounts=state.accounts.filter(a=>a.role!=='owner');
+ const ctx={M,state,navigator:{},setInterval(){},window:{addEventListener(){}},document:{addEventListener(){},getElementById(){},querySelector:q=>q==='#app'?app:q==='#overlay'?{}:null}};
+ vm.createContext(ctx);
+ vm.runInContext(src.slice(src.indexOf('const $='),src.lastIndexOf('networkStatus();start();')),ctx);
+ vm.runInContext("gate('Login','',loginForm)",ctx);
+ const hidden=/Owner|Chủ sở hữu|Nhật ký hoạt động|signin-with-chatgpt|Sao lưu và khôi phục/i;
+ assert.doesNotMatch(app.innerHTML,hidden);
+ for(const role of ['dev','institute','unit']){
+  ctx.user=state.accounts.find(a=>a.role===role);
+  vm.runInContext("s=state;actor=user;page='dashboard';render()",ctx);
+  assert.doesNotMatch(app.innerHTML,hidden);
+  assert.equal(app.innerHTML.includes('Báo cáo Excel'),role!=='unit');
+  if(role==='dev'){
+   vm.runInContext("page='admin';render()",ctx);
+   assert.doesNotMatch(app.innerHTML,hidden);assert.match(app.innerHTML,/Cấp tài khoản/);
+  }
+ }
+});

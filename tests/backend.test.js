@@ -84,6 +84,29 @@ test('server authorization, immutable real data, accounts, cross-unit access, lo
  assert.equal((await call('/api/upload',cl,fd)).status,503);
  const forged={...report(k.id),fileIds:[crypto.randomUUID()]};assert.equal((await mut(cl,'report',forged)).status,409);
 });
+test('private audit filters use Vietnam midnight, identity, action and pagination',async()=>{
+ const identity=(await call('/api/state',owner)).data.actor;
+ for(const who of [dev,cl,bio,inst]){
+  const res=await call('/api/state',who);assert.equal(res.status,200);
+  assert.deepEqual(res.data.audit,[]);
+  assert(!JSON.stringify(res.data).includes(identity.id));assert(!JSON.stringify(res.data).includes(owner[0]));
+  const denied=await call('/api/audit?from=2027-01-01',who);
+  assert.equal(denied.status,403);assert(!/owner/i.test(JSON.stringify(denied.data)));
+ }
+ const insert=env.DB.raw.prepare('INSERT INTO audit(id,actor_id,actor_label,action,detail,created_at) VALUES(?,?,?,?,?,?)');
+ const add=(date,user=identity.id,action='QA audit')=>insert.run(crypto.randomUUID(),user,'QA',action,'test',date);
+ add('2026-12-31T16:59:59.999Z');add('2027-01-01T17:00:00.000Z');
+ add('2027-01-01T10:00:00.000Z','anonymous');add('2027-01-01T10:00:00.000Z',identity.id,'skip');
+ for(let i=0;i<100;i++)add('2026-12-31T17:00:00.000Z');
+ add('2027-01-01T16:59:59.999Z');
+ const url='/api/audit?from=2027-01-01&to=2027-01-01&action=QA%20audit&actorId='+identity.id;
+ const first=(await call(url,owner)).data;assert.equal(first.rows.length,100);assert(first.next);
+ const last=(await call(url+'&before='+first.next,owner)).data;assert.equal(last.rows.length,1);assert.equal(last.next,null);
+ assert.equal(first.rows[0].createdAt,'2027-01-01T16:59:59.999Z');
+ assert.equal(last.rows[0].createdAt,'2026-12-31T17:00:00.000Z');
+ for(const q of ['from=2027-02-29','from=2027-01-02&to=2027-01-01'])assert.equal((await call('/api/audit?'+q,owner)).status,400);
+});
+
 test('mock Google OAuth: wrong account denied, encrypted refresh, resumable upload, verified file and scoped download',async()=>{
  const saved=globalThis.fetch,remote=new Map(),sessions=new Map();let signInEmail='wrong@example.test',seq=0,failNextUpload=false;const calls=[];
  globalThis.fetch=async(url,opt={})=>{
