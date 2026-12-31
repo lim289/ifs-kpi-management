@@ -5,7 +5,7 @@ Cổng này phục vụ trang đăng nhập, PWA và API của tài khoản do V
 ## Thiết lập
 1. Chọn tài khoản Cloudflare dùng Workers Free và tên miền phụ workers.dev. Không bật gói trả phí. Chọn tên Worker chưa được sử dụng trong tài khoản.
 2. Dùng mã module worker.js trong trình soạn thảo Worker hoặc dùng Wrangler từ thư mục này với cấu hình wrangler.jsonc. Đặt biến IFS_ORIGIN bằng địa chỉ HTTPS gốc của ứng dụng đang hoạt động, bỏ dấu gạch cuối đường dẫn. Ví dụ hình thức là https://source.example.org. Không dùng địa chỉ của chính Worker. Không nhập khóa Drive hay mật khẩu.
-3. Chỉ dùng máy chủ gốc đã cho khách vào màn hình đăng nhập và kiểm tra quyền từng API. Cổng từ chối chuyển hướng của máy chủ gốc. Đường dẫn quản trị Owner đưa về máy chủ gốc để giữ nguyên xác thực và OAuth.
+3. Chỉ dùng máy chủ gốc đã cho khách vào màn hình đăng nhập và kiểm tra quyền từng API. Cổng từ chối chuyển hướng của máy chủ gốc. Đặt mật khẩu lần đầu và khôi phục bằng danh tính đã xác minh ở máy chủ gốc. Các lần đăng nhập thông thường dùng cùng biểu mẫu tại cổng chung.
 4. Chạy npm test ở thư mục gốc của repository trước khi triển khai. Kiểm tra lần lượt trang khách, cài đặt PWA, đăng nhập tài khoản thử, đọc báo cáo bằng phiên độc lập, đăng xuất và quyền sau đăng xuất. Chỉ dùng KPI thử. Không kiểm tra bằng báo cáo thuộc năm chính thức.
 
 ## Vận hành

@@ -569,3 +569,58 @@ test('successful shared sign-ins do not consume the failure budget',async()=>{
  assert.equal((await wrong()).status,401);
  assert.equal((await wrong()).status,429);
 });
+
+test('verified enrollment, shared sign-in, management rights, restrictions and revocation',async()=>{
+ const local={...env,DB:new D1};
+ const invoke=(path,user,body,opts)=>worker.fetch(request('/api/'+path,user,body,opts),local);
+ assert.equal((await invoke('init',owner,{})).status,200);
+ const username=owner[0],password=crypto.randomUUID(),enroll={action:'enroll-password',password};
+ assert.equal((await invoke('mutate',owner,{action:'create-account',role:'dev',name:'Staff',email:dev[0]})).status,200);
+ assert.equal((await invoke('activate',dev,{})).status,200);
+ assert.equal((await invoke('mutate',dev,{action:'create-account',role:'institute',name:'IFS',username})).status,409);
+ assert.equal((await invoke('mutate',dev,enroll)).status,403);
+ assert.equal((await invoke('mutate',null,enroll)).status,401);
+ assert.equal((await invoke('mutate',owner,{...enroll,password:'12345678'})).status,400);
+ assert.equal((await invoke('mutate',owner,enroll)).status,200);
+ const management={action:'management',operation:'audit',query:'action='+encodeURIComponent('Kích hoạt đăng nhập chung')};
+ assert.equal((await invoke('mutate',dev,management)).status,403);
+ const signin=await invoke('login',null,{username,password});
+ assert.equal(signin.status,200);
+ const opts={headers:{Cookie:signin.headers.get('Set-Cookie').split(';')[0]}};
+ const state=await (await invoke('state',null,undefined,opts)).json();
+ assert.equal(state.actor.role,'owner');assert.equal(state.actor.authKind,'local');assert.equal(state.actor.email,username);
+ assert.equal(state.actor.id,(await (await invoke('state',owner)).json()).actor.id);
+ const post=body=>invoke('mutate',null,body,opts);
+ assert.equal((await post(enroll)).status,403);
+ const log=await (await post(management)).json();assert.equal(log.rows.length,1);
+ assert.equal((await post({...management,operation:'backup/offline'})).status,200);
+ assert.equal((await post({...management,operation:'mutate'})).status,400);
+ assert.equal((await post({action:'create-account',role:'dev',name:'New dev',username:'new.dev'})).status,200);
+ assert(!JSON.stringify(await (await invoke('state',dev)).json()).includes(username));
+ assert(!JSON.stringify(state).includes(password));
+ const next=crypto.randomUUID();
+ assert.equal((await post({action:'change-password',password:next,current:password})).status,200);
+ assert.equal((await post(management)).status,401);
+ assert.equal((await invoke('login',null,{username,password})).status,401);
+ assert.equal((await invoke('login',null,{username,password:next})).status,200);
+});
+
+test('shared gateway passes password session and filtered audit with no identity forwarding',async()=>{
+ const local={...env,DB:new D1},host='https://edge.example.test',password=crypto.randomUUID();
+ await worker.fetch(request('/api/init',owner,{}),local);
+ assert.equal((await worker.fetch(request('/api/mutate',owner,{action:'enroll-password',password}),local)).status,200);
+ let cookie='';
+ const post=async(path,data)=>{
+  const headers={Origin:host,'Content-Type':'application/json',Cookie:cookie};
+  const response=await gateway(new Request(host+'/api/'+path,{method:'POST',headers,body:JSON.stringify(data)}),origin,(url,opts)=>worker.fetch(new Request(url,{...opts,duplex:'half'}),local));
+  if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
+  return response;
+ };
+ const log={action:'management',operation:'audit',query:'action='+encodeURIComponent('Đăng nhập thành công')};
+ assert.equal((await post('mutate',log)).status,401);
+ assert.equal((await post('login',{username:owner[0],password})).status,200);
+ const rows=(await (await post('mutate',log)).json()).rows;
+ assert.equal(rows.length,1);assert.equal(rows[0].action,'Đăng nhập thành công');
+ assert.equal((await post('logout',{})).status,200);
+ assert.equal((await post('mutate',log)).status,401);
+});

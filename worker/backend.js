@@ -38,7 +38,7 @@ async function input(req){
 async function getMeta(env){return await first(env,'SELECT rev,initialized FROM app_meta WHERE id=1')||{rev:0,initialized:0};}
 // Reserved unit preview accounts may browse the dashboard only.
 const previewOnly=a=>a.role==='unit'&&/^qa[.]edge@/i.test(a.username||'');
-const mapAccount=a=>({archived:a.principal==="archived:"+a.id,id:a.id,previewOnly:previewOnly(a),role:a.role,name:a.name,unitId:a.unit_id,active:!!a.active,email:a.auth_kind==='local'?null:a.email,username:a.username||null,authKind:a.auth_kind||'site',linked:!!a.principal});
+const mapAccount=a=>({archived:a.principal==="archived:"+a.id,id:a.id,previewOnly:previewOnly(a),role:a.role,name:a.name,unitId:a.unit_id,active:!!a.active,email:a.auth_kind==='local'?null:a.email,username:a.username||null,authKind:a.sessionKind||a.auth_kind||'site',linked:!!a.principal});
 async function getActor(env,who){
  const a=await first(env,"SELECT * FROM accounts WHERE email=? AND principal=? AND active=1 AND auth_kind='site'",who.email,who.principal);
  assert(a,403,'Tài khoản chưa được cấp quyền, chưa kích hoạt hoặc đã khóa.');
@@ -154,7 +154,7 @@ async function mutate(env,a,d){
    const uid=role==='unit'?d.unitId:null;assert(role!=='unit'||!!await first(env,'SELECT id FROM units WHERE id=?',uid),400,'Đơn vị không hợp lệ.');
    const id=uuid();
    if(d.username!==undefined){
-    const username=normalizeUsername(d.username);assert(validUsername(username),400,'Tên đăng nhập gồm 3–100 ký tự a-z, 0-9, dấu @, chấm, gạch dưới hoặc gạch ngang.');
+    const username=normalizeUsername(d.username);assert(username!==ownerEmail(env),409,'Tên đăng nhập không khả dụng.');assert(validUsername(username),400,'Tên đăng nhập gồm 3–100 ký tự a-z, 0-9, dấu @, chấm, gạch dưới hoặc gạch ngang.');
     const {password,mac}=await issue(env,username,d,role);await availableUnit(env,role,uid,username);
     st=[sql(env,"INSERT INTO accounts(id,email,principal,role,unit_id,name,active,created_at,auth_kind) VALUES(?,?,?,?,?,?,1,?,'local')",id,'local-'+id+'@accounts.invalid','local:'+id,role,uid,name,iso()),sql(env,'INSERT INTO local_credentials(account_id,username,password_mac,created_at,changed_at) VALUES(?,?,?,?,?)',id,username,mac,iso(),iso())];
     credential={username,password};label='Cấp tài khoản';detail={username,role,unitId:uid};
@@ -267,9 +267,9 @@ async function login(req,env){
  await throttle(env,ipKey,bucket,40);
  await throttle(env,userKey,bucket,6);
  await sql(env,'DELETE FROM login_throttle WHERE bucket<?',bucket-1).run();
- const ac=await first(env,"SELECT a.*,lc.username,lc.password_mac FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE lc.username=? AND a.auth_kind='local'",username);
+ const ac=await first(env,"SELECT a.*,lc.username,lc.password_mac FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE lc.username=?",username);
  const mac=await passwordHash(env,username,password,ac?.password_mac??'legacy');
- if(!ac||!sameMac(ac.password_mac,mac)||!ac.active){
+ if(!ac||!credentialAllowed(env,ac)||!sameMac(ac.password_mac,mac)||!ac.active){
   await auditStmt(env,ac||{id:'anonymous',name:'Chưa xác thực'},'Đăng nhập thất bại',{method:'local'}).run();
   fail(401,'Tên đăng nhập hoặc mật khẩu không đúng.');
  }
@@ -285,9 +285,14 @@ async function login(req,env){
  await auditStmt(env,ac,'Đăng nhập thành công',{method:'local'}).run();
  const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie(token));return r;
 }
+function credentialAllowed(env,a){
+ if(a.role!=='owner')return a.auth_kind==='local'&&a.username!==ownerEmail(env);
+ return a.auth_kind==='site'&&!!a.principal&&a.email===ownerEmail(env)&&a.username===a.email;
+}
 async function localActor(req,env){
  const token=cookieToken(req);if(!token||!/^[-_a-zA-Z0-9]{43}$/.test(token))return null;
- return await first(env,"SELECT a.*,lc.username FROM local_sessions ls JOIN accounts a ON a.id=ls.account_id JOIN local_credentials lc ON lc.account_id=a.id WHERE ls.token_hash=? AND ls.expires_at>? AND a.active=1 AND a.auth_kind='local'",await sha(token),Math.floor(Date.now()/1000));
+ const a=await first(env,"SELECT a.*,lc.username FROM local_sessions ls JOIN accounts a ON a.id=ls.account_id JOIN local_credentials lc ON lc.account_id=a.id WHERE ls.token_hash=? AND ls.expires_at>? AND a.active=1",await sha(token),Math.floor(Date.now()/1000));
+ return a&&credentialAllowed(env,a)?{...a,sessionKind:'local'}:null;
 }
 async function logout(req,env){
  const a=await localActor(req,env),token=cookieToken(req);if(token)await sql(env,'DELETE FROM local_sessions WHERE token_hash=?',await sha(token)).run();
@@ -487,7 +492,7 @@ async function checkSnapshot(s,catalog,env,who){
    .sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
   assert(canonical.length===catalog.count&&await sha(JSON.stringify(canonical))===catalog.digest,409,'Danh mục gốc không khớp.');
  }else assert(t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length===catalog.kpis.length&&catalog.kpis.every(c=>{const k=km.get(c.id);return k&&k.year===c.year&&k.unit_id===c.unitId&&k.code===c.code&&k.no===c.no&&k.source_row===c.sourceRow&&k.active===1&&k.title===c.title&&JSON.stringify(dbparse(k.metrics))===JSON.stringify(c.metrics);}),409,'Bản sao không khớp toàn bộ KPI nguồn chính thức. Không khôi phục.');
- assert(t.kpis.every(k=>units.has(k.unit_id)&&years.has(k.year))&&t.accounts.every(a=>a.unit_id===null||units.has(a.unit_id))&&t.local_credentials.every(c=>am.get(c.account_id)?.auth_kind==='local'&&typeof c.username==='string')&&t.reports.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id))&&t.reviews.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id)&&(r.resolved_by===null||accounts.has(r.resolved_by)))&&t.evidence.every(e=>kpis.has(e.kpi_id)&&accounts.has(e.actor_id)&&(e.state!=='committed'||(reports.has(e.report_id)&&rm.get(e.report_id)?.kpi_id===e.kpi_id&&rm.get(e.report_id)?.actor_id===e.actor_id))),400,'Bản sao có liên kết dữ liệu không hợp lệ.');
+ assert(t.kpis.every(k=>units.has(k.unit_id)&&years.has(k.year))&&t.accounts.every(a=>a.unit_id===null||units.has(a.unit_id))&&t.local_credentials.every(c=>typeof c.username==='string'&&(am.get(c.account_id)?.auth_kind==='local'||(c.account_id===owner[0].id&&c.username===owner[0].email)))&&t.reports.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id))&&t.reviews.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id)&&(r.resolved_by===null||accounts.has(r.resolved_by)))&&t.evidence.every(e=>kpis.has(e.kpi_id)&&accounts.has(e.actor_id)&&(e.state!=='committed'||(reports.has(e.report_id)&&rm.get(e.report_id)?.kpi_id===e.kpi_id&&rm.get(e.report_id)?.actor_id===e.actor_id))),400,'Bản sao có liên kết dữ liệu không hợp lệ.');
  return snapSummary(s);
 }
 async function captureSnapshot(env,catalog,a){
@@ -699,6 +704,20 @@ async function api(req,env,catalog){
  const mutation=path==='/api/mutate'&&req.method==='POST'?await input(req):null;
  if(mutation){
   const d=mutation;
+  if(d.action==='enroll-password'){
+   assert(!local&&who&&a.role==='owner'&&a.email===ownerEmail(env)&&who.principal===a.principal,403,'Không có quyền thực hiện thao tác này.');
+   const password=personal(d.password),username=a.email;
+   assert(validUsername(username),400,'Tên đăng nhập không hợp lệ.');
+   const rev=(await getMeta(env)).rev,now=iso();
+   const existing=await first(env,'SELECT account_id FROM local_credentials WHERE username=?',username);
+   assert(!existing||existing.account_id===a.id,409,'Tên đăng nhập không khả dụng.');
+   await commit(env,rev,[
+    sql(env,'INSERT INTO local_credentials(account_id,username,password_mac,created_at,changed_at) VALUES(?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET password_mac=excluded.password_mac,changed_at=excluded.changed_at',a.id,username,await passwordHash(env,username,password),now,now),
+    sql(env,'DELETE FROM local_sessions WHERE account_id=?',a.id),
+    auditStmt(env,a,existing?'Đặt lại mật khẩu đăng nhập chung':'Kích hoạt đăng nhập chung',{method:'site'})
+   ]);
+   return json({ok:true});
+  }
   if(d.action==='change-password'){
    assert(local&&a.username,403,'Mật khẩu quản trị viên do nhà cung cấp đăng nhập quản lý.');
    const rev=(await getMeta(env)).rev;
@@ -711,17 +730,29 @@ async function api(req,env,catalog){
    return json({ok:true});
   }
  }
- if(path==='/api/audit'&&req.method==='GET'){
+ let op=path,verb=req.method,params=u.searchParams;
+ const shared=mutation?.action==='management';
+ if(shared){
+  backupOwner(a);
+  const reads=['audit','backup/evidence','backup/list'];
+  const writes=['backup/drill','backup/weekly','backup/offline','backup/create','backup/verify','backup/file','drive/config','drive/start','drive/health','qa'];
+  assert(reads.includes(mutation.operation)||writes.includes(mutation.operation),400,'Thao tác không hợp lệ.');
+  op='/api/'+mutation.operation;
+  verb=reads.includes(mutation.operation)?'GET':'POST';
+  params=new URLSearchParams(mutation.query||'');
+ }
+ const payload=()=>shared?(mutation.data||{}):input(req);
+ if(op==='/api/audit'&&verb==='GET'){
   assert(a.role==='owner',403,'Không có quyền thực hiện thao tác này.');
-  const before=Number(u.searchParams.get('before')||Number.MAX_SAFE_INTEGER);
+  const before=Number(params.get('before')||Number.MAX_SAFE_INTEGER);
   assert(Number.isSafeInteger(before)&&before>0,400,'Trang không hợp lệ.');
   const clauses=['t.rowid<?'],args=[before];
-  const actorId=u.searchParams.get('actorId'),action=u.searchParams.get('action')?.trim();
+  const actorId=params.get('actorId'),action=params.get('action')?.trim();
   if(actorId){clauses.push('t.actor_id=?');args.push(actorId);}
   if(action){clauses.push('instr(t.action,?)>0');args.push(action);}
   let start;
   for(const key of ['from','to']){
-   const date=u.searchParams.get(key);if(!date)continue;
+   const date=params.get(key);if(!date)continue;
    const day=Date.parse(date+'T00:00:00Z');
    assert(/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(day)&&new Date(day).toISOString().startsWith(date),400,'Ngày không hợp lệ.');
    if(key==='from')start=day;
@@ -733,10 +764,10 @@ async function api(req,env,catalog){
   return json({rows:q.results.slice(0,100),next:q.results.length>100?q.results[99].cursor:null});
  }
  assert(!previewOnly(a),403,'Tài khoản thử chỉ được xem KPI.');
- if(path==='/api/qa'&&req.method==='POST'){backupOwner(a);return json(await drill(env,await input(req)));}
- if(path==='/api/backup/drill'&&req.method==='POST'){backupOwner(a);return json(await rehearse(env,catalog,a,await input(req)));}
- if(path==='/api/backup/weekly'&&req.method==='POST')return json(await weeklyBackup(env,catalog,a));
- if(path==='/api/backup/offline'&&req.method==='POST'){
+ if(op==='/api/qa'&&verb==='POST'){backupOwner(a);return json(await drill(env,await payload()));}
+ if(op==='/api/backup/drill'&&verb==='POST'){backupOwner(a);return json(await rehearse(env,catalog,a,await payload()));}
+ if(op==='/api/backup/weekly'&&verb==='POST')return json(await weeklyBackup(env,catalog,a));
+ if(op==='/api/backup/offline'&&verb==='POST'){
   backupOwner(a);
   const snapshot=await captureSnapshot(env,catalog,a);
   const payload=await encodeBackup(env,snapshot);
@@ -746,12 +777,20 @@ async function api(req,env,catalog){
   await auditStmt(env,a,'Xuất dữ liệu sao lưu độc lập',{revision:summary.revision,files:files.length}).run();
   return json({payload,files,revision:summary.revision,sha256:await sha(payload)});
  }
- if(path==='/api/backup/create'&&req.method==='POST')return json(await createBackup(env,catalog,a));
- if(path==='/api/backup/list'&&req.method==='GET')return json(await listBackups(env,a));
- if(path==='/api/backup/evidence'&&req.method==='GET')return json(await evidenceManifest(env,a,u.searchParams.get('after')));
- if(path==='/api/backup/verify'&&req.method==='POST'){const d=await input(req),ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,d.id),{summary}=await decodeBackup(env,catalog,a,f.text);return json({verified:true,name:f.info.name,summary});}
- if(path.startsWith('/api/backup/download/')&&req.method==='GET'){const ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,path.slice('/api/backup/download/'.length));await decodeBackup(env,catalog,a,f.text);return new Response(f.text,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.info.name)}});}
+ if(op==='/api/backup/create'&&verb==='POST')return json(await createBackup(env,catalog,a));
+ if(op==='/api/backup/list'&&verb==='GET')return json(await listBackups(env,a));
+ if(op==='/api/backup/evidence'&&verb==='GET')return json(await evidenceManifest(env,a,params.get('after')));
+ if(op==='/api/backup/verify'&&verb==='POST'){const d=await payload(),ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,d.id),{summary}=await decodeBackup(env,catalog,a,f.text);return json({verified:true,name:f.info.name,summary});}
+ if(op==='/api/backup/file'&&verb==='POST'){
+  const d=await payload(),ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,d.id);
+  await decodeBackup(env,catalog,a,f.text);
+  return json({name:f.info.name,text:f.text});
+ }
+ if(path.startsWith('/api/backup/download/')&&verb==='GET'){const ctx=await backupContext(env,a),f=await readBackupFile(env,ctx,path.slice('/api/backup/download/'.length));await decodeBackup(env,catalog,a,f.text);return new Response(f.text,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.info.name)}});}
 
+ if(op==='/api/drive/config'&&verb==='POST'){await saveDriveConfig(env,a,await payload());return json({ok:true});}
+ if(op==='/api/drive/start'&&verb==='POST')return json(await oauthStart(env,a));
+ if(op==='/api/drive/health'&&verb==='POST')return json(await driveHealth(env,a));
  if(mutation){
   const data=mutation;
   for(let attempt=0;;attempt++){
@@ -764,9 +803,6 @@ async function api(req,env,catalog){
  }
  if(path==='/api/upload'&&req.method==='POST')return json(await upload(req,env,a));
  if(path.startsWith('/api/evidence/')&&req.method==='GET')return downloadEvidence(env,a,path.slice('/api/evidence/'.length));
- if(path==='/api/drive/config'&&req.method==='POST'){await saveDriveConfig(env,a,await input(req));return json({ok:true});}
- if(path==='/api/drive/start'&&req.method==='POST')return json(await oauthStart(env,a));
- if(path==='/api/drive/health'&&req.method==='POST')return json(await driveHealth(env,a));
  fail(404,'Không tìm thấy API.');
 }
 export function createWorker(assets,catalog){return {async fetch(req,env){
