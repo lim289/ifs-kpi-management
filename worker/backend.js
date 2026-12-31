@@ -122,7 +122,12 @@ async function mutate(env,a,d){
  let st=[],label='',detail='',credential=null;
  if(action==='report'){
   const k=await writableKpi(env,d.kpiId,a,'reporter');assert(validUUID(d.id),400,'Mã lần nộp không hợp lệ');
-  const existing=await first(env,'SELECT id,kpi_id,actor_id FROM reports WHERE id=?',d.id);if(existing){assert(existing.actor_id===a.id&&existing.kpi_id===k.id,409,'Mã lần nộp không hợp lệ');return {id:d.id,duplicate:true};}
+  const existing=await first(env,'SELECT id,kpi_id,actor_id,vals,notes,report_date FROM reports WHERE id=?',d.id);if(existing){assert(existing.actor_id===a.id&&existing.kpi_id===k.id,409,'Mã lần nộp không hợp lệ');
+   const saved=await rows(env,"SELECT id FROM evidence WHERE report_id=? AND state='committed'",d.id);
+   const ids=d.fileIds??[];
+   assert(existing.vals===JSON.stringify(d.values)&&existing.notes===clean(d.notes,12000)&&existing.report_date===d.date&&Array.isArray(ids)&&ids.length===saved.length&&saved.every(f=>ids.includes(f.id)),409,'Báo cáo đã được lưu với nội dung khác. Kiểm tra lịch sử trước khi tạo lần cập nhật mới.');
+   return {id:d.id,duplicate:true};
+  }
   assert(Object.hasOwn(d,'lastReportId')&&(d.lastReportId===null||validUUID(d.lastReportId)),400,'Thiếu phiên bản kết quả; tải lại trang trước khi nộp.');{const latest=await first(env,'SELECT id FROM reports WHERE kpi_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1',k.id);assert((latest?.id??null)===d.lastReportId,409,'KPI đã có kết quả mới từ tài khoản khác. Hãy tải lại và đối chiếu trước khi nộp.');}
   const metrics=dbparse(k.metrics);valuesCheck(metrics,d.values);dateCheck(d.date,k.year);
   const notes=clean(d.notes,12000);const ids=d.fileIds||[];assert(Array.isArray(ids)&&ids.length<=MAX_FILES&&new Set(ids).size===ids.length&&ids.every(validUUID),400,'Danh sách minh chứng không hợp lệ');
@@ -541,10 +546,15 @@ async function restoreEmpty(req,env,catalog,who){
 }
 
 // Rehearse inside one D1 batch. No backup rows survive either success or rollback.
-async function rehearse(env,catalog,a,id){
+async function rehearse(env,catalog,a,{id,offset=0,digest}){
  const ctx=await backupContext(env,a),file=await readBackupFile(env,ctx,id);
  const {snapshot,summary}=await decodeBackup(env,catalog,a,file.text);
  const tables=Object.keys(BACKUP_TABLES);
+ const committed=snapshot.tables.evidence.filter(e=>e.state==='committed');
+ const fingerprint=await sha(file.text);
+ assert(Number.isSafeInteger(offset)&&offset>=0&&(!offset||offset<committed.length),400,'Vị trí kiểm tra không hợp lệ.');
+ assert(!offset||digest===fingerprint,409,'Bản sao đã thay đổi. Hãy chạy lại từ đầu.');
+ if(!offset){
  const st=restoreStatements(env,snapshot,'dr_');
  assert(summary.restoreReady&&st.length+2*tables.length<=44,413,'Cần tách bản sao để diễn tập.');
  const count=st.length;
@@ -555,15 +565,16 @@ async function rehearse(env,catalog,a,id){
   const rows=results[count+i].results,source=snapshot.tables[t];
   assert(rows.length===source.length&&rows.every((r,j)=>BACKUP_TABLES[t].every(c=>r[c]===source[j][c])),409,'Dữ liệu khôi phục không khớp.');
  }
+ }
  // Bound extra Drive reads and Worker memory on archives with many large attachments.
  let checked=0,bytes=0;
- for(const e of snapshot.tables.evidence){
-  if(e.state!=='committed')continue;
+ for(const e of committed.slice(offset)){
   if(checked>=3||bytes+e.size>25*1024*1024)break;
   await verifiedEvidence(env,ctx.token,e);
   checked++;bytes+=e.size;
  }
- return {summary,name:file.info.name,verifiedTables:tables.length,checked,bytes};
+ assert(checked||!committed.length,413,'Tệp vượt giới hạn kiểm tra.');
+ return {summary,name:file.info.name,verifiedTables:offset?0:tables.length,checked,bytes,digest:fingerprint,next:offset+checked<committed.length?offset+checked:null};
 }
 function restoreStatements(env,snapshot,prefix=''){
  const st=[];
@@ -608,10 +619,10 @@ async function drill(env,d){
   return {saved:r.results.length,distinct:new Set(r.results.map(x=>x.actor_id)).size,sessions:s.results[0].n};
  }
  const i=d.index;
- assert(d.step==='send'&&Number.isInteger(i)&&i>=0&&i<=3,400,'Sai lượt thử');
+ assert(d.step==='send'&&Number.isInteger(i)&&i>=0&&i<=11,400,'Sai lượt thử');
  const id=run+i,username='qa.'+i+'@test',password=random(),now=iso();
  await lab.DB.batch([
-  sql(lab,"INSERT INTO accounts(id,email,name,role,unit_id,created_at,auth_kind) VALUES(?,?,?,?,?,?,'local')",id,username,'QA '+i,i===3?'institute':'unit',i===3?null:id,now),
+  sql(lab,"INSERT INTO accounts(id,email,name,role,unit_id,created_at,auth_kind) VALUES(?,?,?,?,?,?,'local')",id,username,'QA '+i,i>=3?'institute':'unit',i>=3?null:id,now),
   sql(lab,'INSERT INTO local_credentials VALUES(?,?,?,?,?)',id,username,await passwordHash(lab,username,password),now,now)
  ]);
  const url='https://qa.invalid/';
@@ -660,7 +671,7 @@ async function api(req,env,catalog){
  if(path==='/api/state'&&req.method==='GET')return json(await state(env,a));
  if(path==='/api/revision'&&req.method==='GET')return json({revision:(await getMeta(env)).rev,actorId:a.id});
  if(path==='/api/qa'&&req.method==='POST'){backupOwner(a);return json(await drill(env,await input(req)));}
- if(path==='/api/backup/drill'&&req.method==='POST'){backupOwner(a);return json(await rehearse(env,catalog,a,(await input(req)).id));}
+ if(path==='/api/backup/drill'&&req.method==='POST'){backupOwner(a);return json(await rehearse(env,catalog,a,await input(req)));}
  if(path==='/api/backup/weekly'&&req.method==='POST')return json(await weeklyBackup(env,catalog,a));
  if(path==='/api/backup/create'&&req.method==='POST')return json(await createBackup(env,catalog,a));
  if(path==='/api/backup/list'&&req.method==='GET')return json(await listBackups(env,a));

@@ -121,6 +121,13 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   assert.equal([...remote.values()].filter(f=>f.appProperties?.ifsEvidence===id).length,1);
   assert.equal((await call('/api/evidence/'+id,cl)).status,404);
   assert.equal((await mut(cl,'report',{id:reportId,kpiId:ks.id,values:[97],notes:'test with evidence',date:'2027-01-20',fileIds:[id]})).status,200);
+  // Simulate a lost acknowledgement after commit and repeat with the original ID.
+  const replay={id:reportId,kpiId:ks.id,values:[97],notes:'test with evidence',date:'2027-01-20',fileIds:[id]};
+  assert.equal((await mut(cl,'report',replay)).data.duplicate,true);
+  for(const edit of [{notes:'changed'},{values:[99]},{date:'2027-01-21'},{fileIds:[]}]){
+    assert.equal((await mut(cl,'report',{...replay,...edit})).status,409);
+  }
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM reports WHERE id=?').get(reportId).n,1);
   const get=await worker.fetch(request('/api/evidence/'+id,cl),env);assert.equal(get.status,200);assert.equal(await get.text(),'SYNTHETIC TEST BYTES');
   const manifest=await call('/api/backup/evidence',owner);assert.equal(manifest.status,200);assert.equal(manifest.data.format,'IFS-KPI-EVIDENCE-MANIFEST-1');assert(manifest.data.files.some(f=>f.id===id&&f.filename===id+'.bin'));assert.equal((await call('/api/backup/evidence',dev)).status,403);assert.equal((await call('/api/backup/evidence',cl)).status,403);
   const info=[...remote.values()].find(f=>f.appProperties?.ifsEvidence===id),originalBytes=info.bytes;
@@ -164,6 +171,20 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   const drill=await call('/api/backup/drill',owner,{id:backupId});
   assert.equal(drill.data.verifiedTables,11);
   assert.equal(drill.data.checked,3);
+  let cursor=drill.data.next;
+  const page=(offset,digest=drill.data.digest)=>call('/api/backup/drill',owner,{id:backupId,offset,digest});
+  assert.equal((await page(cursor,'changed')).status,409);
+  assert.equal((await page(-1)).status,400);
+  let checked=drill.data.checked;
+  while(cursor!==null){
+   assert.equal(cursor,checked);
+   const part=await page(cursor);assert.equal(part.status,200);
+   assert(part.data.checked>0&&part.data.checked<=3);
+   checked+=part.data.checked;cursor=part.data.next;
+  }
+  assert.equal(checked,12);
+  const last=[...remote.values()].find(f=>f.appProperties?.ifsEvidence===fileIds.at(-1));
+  last.trashed=true;assert.equal((await page(9)).status,409);last.trashed=false;
   info.bytes=new Uint8Array(originalBytes.byteLength).fill(42).buffer;
   assert.equal((await call('/api/backup/drill',owner,{id:backupId})).status,409);
   info.bytes=originalBytes;
@@ -191,6 +212,11 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   const recoveryCookie=recoveryLogin.headers.get('Set-Cookie').split(';')[0];
   const recoveredState=await worker.fetch(request('/api/state',null,undefined,{headers:{Cookie:recoveryCookie}}),recovery);assert.equal(recoveredState.status,200);
   assert.equal((await recoveredState.json()).kpis.length,154);
+  for(const fid of [id,largeId,...fileIds]){
+    const original=[...remote.values()].find(f=>f.appProperties?.ifsEvidence===fid);
+    const response=await worker.fetch(request('/api/evidence/'+fid,cl),recovery);
+    assert.equal(response.status,200);assert.deepEqual(await response.arrayBuffer(),original.bytes);
+  }
   const recoveredFile=await worker.fetch(request('/api/evidence/'+id,cl),recovery);assert.equal(await recoveredFile.text(),'SYNTHETIC TEST BYTES');
   assert.equal((await restore(owner,encrypted)).status,409);
   // Remote metadata hash detects tampering before decryption.
@@ -405,3 +431,16 @@ test('edge on two hostnames: anonymous login, shared data, evidence, conflict an
  }
  assert.deepEqual(sandbox.DB.raw.prepare('SELECT * FROM kpis WHERE year=2027 ORDER BY id').all(),before)
 })
+
+test('12 isolated sessions race on three targets for three rounds without silent overwrites',async()=>{
+ const before=env.DB.raw.prepare('SELECT * FROM reports').all();
+ for(let round=0;round<3;round++){
+  const {run}=(await call('/api/qa',owner,{step:'start'})).data;
+  const replies=await Promise.all(Array.from({length:12},(_,index)=>call('/api/qa',owner,{step:'send',run,index})));
+  const result=await call('/api/qa',owner,{step:'finish',run});
+  assert.deepEqual(result.data,{sessions:12,saved:3,distinct:3});
+  assert.equal(replies.filter(r=>r.data.conflict).length,9,JSON.stringify(replies));
+  assert.equal(env.DB.raw.prepare('SELECT count(*) n FROM qa_accounts').get().n,0);
+ }
+ assert.deepEqual(env.DB.raw.prepare('SELECT * FROM reports').all(),before);
+});

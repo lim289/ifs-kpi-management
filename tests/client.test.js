@@ -28,3 +28,17 @@ test('directory backup writes completion marker only after independent read-back
  await assert.rejects(fn());assert(!files.has('complete.json'));
  corrupt=false;await fn();assert.equal(JSON.parse(files.get('complete.json')).total,1);
 });
+
+test('lost upload and report acknowledgements reuse IDs and skip acknowledged files',async()=>{
+ const files=[new File(['one'],'1.txt'),new File(['two'],'2.txt')];
+ const uploads=[],reports=[],f={},ctx={files,f,k:{id:'QA'},M,FormData,values:[1],s:{reports:[]},pendingReports:new WeakMap(),d:new Map(),$:()=>({}),
+ api:async(_,body)=>{uploads.push(body.get('id'));if(uploads.length===2)throw TypeError('upload acknowledgement lost')},
+ mutate:async(_,body)=>{reports.push(body.id);if(reports.length===1)throw TypeError('commit acknowledgement lost')}};
+ const start=src.indexOf('const sig=JSON.stringify(files.map');
+ const submit=vm.runInNewContext('(async()=>{'+src.slice(start,src.indexOf("tab='history';await persist",start))+'})',ctx);
+ await assert.rejects(submit(),/upload acknowledgement/);
+ await assert.rejects(submit(),/commit acknowledgement/);
+ await submit();
+ assert.equal(uploads.length,3);assert.equal(uploads[1],uploads[2]);assert.notEqual(uploads[0],uploads[1]);
+ assert.equal(reports.length,2);assert.equal(reports[0],reports[1]);
+});

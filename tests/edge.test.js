@@ -27,3 +27,41 @@ test('manifest and offline assets work without forwarding browser cookies',async
   assert.match(r.headers.get('cache-control'),/no-store/)
  }
 })
+
+test('loopback disconnect during multipart transfer and after storage, then replay one file ID',async()=>{
+ const {createServer}=await import('node:http')
+ const {once}=await import('node:events')
+ const stored=new Map(),id=crypto.randomUUID(),bytes=new Uint8Array(1024*1024).fill(71)
+ let attempt=0,partial=0
+ const server=createServer(async(req,res)=>{
+  req.on('error',()=>{})
+  if(++attempt===1){
+   req.once('data',chunk=>{partial=chunk.length;req.socket.destroy()})
+   return
+  }
+  const chunks=[]
+  for await(const part of req)chunks.push(part)
+  const form=await new Response(Buffer.concat(chunks),{headers:{'Content-Type':req.headers['content-type']}}).formData()
+  const key=form.get('id')
+  if(!stored.has(key))stored.set(key,new Uint8Array(await form.get('file').arrayBuffer()))
+  if(attempt===2){req.socket.destroy();return}
+  res.writeHead(200,{'Content-Type':'application/json'})
+  res.end(JSON.stringify({id:key}))
+ })
+ server.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ try{
+  const send=(_,opts)=>fetch('http://127.0.0.1:'+server.address().port+'/api/upload',{...opts,duplex:'half'})
+  const submit=()=>{
+   const body=new FormData()
+   body.append('id',id);body.append('file',new File([bytes],'test.bin'))
+   return gateway(new Request(site+'/api/upload',{method:'POST',headers:{Origin:site},body}),backend,send)
+  }
+  assert.equal((await submit()).status,502)
+  assert(partial>0&&partial<bytes.length);assert.equal(stored.size,0)
+  assert.equal((await submit()).status,502);assert.equal(stored.size,1)
+  const last=await submit()
+  assert.equal(last.status,200);assert.equal((await last.json()).id,id)
+  assert.equal(attempt,3);assert.equal(stored.size,1);assert.deepEqual(stored.get(id),bytes)
+ }finally{server.closeAllConnections();server.close()}
+})

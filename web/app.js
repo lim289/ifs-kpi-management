@@ -139,7 +139,7 @@ async function checkWeeklyBackup(){
  try{const result=await api('backup/weekly',{});if(actor?.id===id&&result.verified)toast('Đã tạo và kiểm tra bản sao dữ liệu tuần này.');}
  catch{if(actor?.id===id)toast('Sao lưu tuần chưa thành công. Kiểm tra Drive trong Quản trị.');}
 }
-function backupPanel(){return '<section class="card"><div class="card-head"><div><h2>Sao lưu và khôi phục</h2><p>Riêng Owner · bản sao dữ liệu mã hóa trên Drive</p></div></div><div class="card-body"><p class="inline-note">Khi Owner mở trang và bản sao gần nhất đã quá 7 ngày, hệ thống tự tạo bản sao. Sao lưu danh mục, kết quả, lịch sử, nhận xét, tài khoản và liên kết minh chứng. File minh chứng gốc không bị sao chép hoặc xóa. Bản sao chỉ khôi phục vào cơ sở dữ liệu trống với cùng khóa bảo mật.</p><div class="hero-actions">'+btn('Tạo bản sao lưu','backup-create','plus','','primary')+btn('Danh sách bản sao','backup-list','history')+btn('Thử bốn phiên online','qa-run')+'</div><div id="qa-result" role="status">'+'</div><div id="backup-result" role="status"></div><div id="backup-list"></div><hr><h3>Sao lưu file minh chứng độc lập</h3><p class="inline-note">Chọn ổ lưu trữ riêng đã mã hóa của Viện. Các file lưu ở dạng gốc. Có thể tải từng trang hoặc lưu cả bộ trên trình duyệt hỗ trợ chọn thư mục. Tải riêng bản dữ liệu .ifsbak.</p>'+btn('Danh sách file để sao lưu','evidence-manifest','list')+(window.showDirectoryPicker?btn('Lưu toàn bộ vào thư mục riêng','bulk-copy','download'):'')+'<p id="copy-status" role="status" class="inline-note"></p>'+'<div id="evidence-manifest" role="status"></div></div></section>';}
+function backupPanel(){return '<section class="card"><div class="card-head"><div><h2>Sao lưu và khôi phục</h2><p>Riêng Owner · bản sao dữ liệu mã hóa trên Drive</p></div></div><div class="card-body"><p class="inline-note">Khi Owner mở trang và bản sao gần nhất đã quá 7 ngày, hệ thống tự tạo bản sao. Sao lưu danh mục, kết quả, lịch sử, nhận xét, tài khoản và liên kết minh chứng. File minh chứng gốc không bị sao chép hoặc xóa. Bản sao chỉ khôi phục vào cơ sở dữ liệu trống với cùng khóa bảo mật.</p><div class="hero-actions">'+btn('Tạo bản sao lưu','backup-create','plus','','primary')+btn('Danh sách bản sao','backup-list','history')+btn('Thử 12 phiên online','qa-run')+'</div><div id="qa-result" role="status">'+'</div><div id="backup-result" role="status"></div><div id="backup-list"></div><hr><h3>Sao lưu file minh chứng độc lập</h3><p class="inline-note">Chọn ổ lưu trữ riêng đã mã hóa của Viện. Các file lưu ở dạng gốc. Có thể tải từng trang hoặc lưu cả bộ trên trình duyệt hỗ trợ chọn thư mục. Tải riêng bản dữ liệu .ifsbak.</p>'+btn('Danh sách file để sao lưu','evidence-manifest','list')+(window.showDirectoryPicker?btn('Lưu toàn bộ vào thư mục riêng','bulk-copy','download'):'')+'<p id="copy-status" role="status" class="inline-note"></p>'+'<div id="evidence-manifest" role="status"></div></div></section>';}
 function backupSummary(d){const v=d.summary;return '<div class="alert" style="margin-top:14px"><b>Đã xác minh bản sao mã hóa</b><br>'+esc(d.name)+'<br>Phiên dữ liệu '+esc(v.revision)+' · '+esc(time(v.createdAt))+'<br>'+v.official2027+' KPI nguồn 2027 · '+v.active2027+' KPI hoạt động 2027 · '+v.reports+' lần cập nhật · '+v.evidence+' tệp liên kết · '+v.audit+' mục nhật ký.<br>'+ (v.restoreReady?'Đủ giới hạn số câu lệnh khôi phục hiện tại.':'CẢNH BÁO: vượt giới hạn khôi phục tự động; cần phương án quản trị hạ tầng.')+'</div>';}
 async function refreshBackups(){const d=await api('backup/list');const el=$('#backup-list');if(!el)return;const due=!d.files.length||!Number.isFinite(Date.parse(d.files[0]?.createdAt))||Date.now()-Date.parse(d.files[0].createdAt)>7*86400000;el.innerHTML='<p class="inline-note">'+(due?'Cần kiểm tra/tạo bản sao tuần này.':'Có bản sao trong 7 ngày gần đây; hãy kiểm tra và tải bản độc lập.')+'</p>'+(d.files.length?d.files.map(f=>'<div class="admin-row"><div class="unit-text" style="overflow-wrap:anywhere"><b>'+esc(f.name)+'</b><br><small>'+num(f.size/1024)+' KB</small></div><div>'+btn('Kiểm tra bản sao','backup-verify','check','data-id="'+esc(f.id)+'"')+btn('Diễn tập khôi phục','backup-drill','','data-id="'+esc(f.id)+'"')+btn('Tải bản mã hóa','backup-download','download','data-id="'+esc(f.id)+'"')+'</div></div>').join(''):'<p class="inline-note">Chưa có bản sao.</p>')+(d.nextPage?'<p class="inline-note">Chỉ hiển thị 50 bản mới nhất.</p>':'');}
 function drivePanel(){
@@ -270,21 +270,36 @@ document.addEventListener('click',async e=>{
   b.disabled=true;
   const out=$('#qa-result');
   try{
-   out.textContent='Đang thử bốn phiên độc lập…';
+   out.textContent='Đang thử 12 phiên độc lập…';
    const {run}=await api('qa',{step:'start'});
-   const calls=await Promise.allSettled([0,1,2,3].map(index=>api('qa',{step:'send',run,index})));
+   const calls=await Promise.allSettled(Array.from({length:12},(_,index)=>api('qa',{step:'send',run,index})));
    const r=await api('qa',{step:'finish',run});
    const n=calls.filter(x=>x.value?.conflict).length;
    const error=calls.find(x=>x.status==='rejected');
-   const pass=!error&&r.saved===3&&r.distinct===3&&r.sessions===4&&n===1;
+   const pass=!error&&r.saved===3&&r.distinct===3&&r.sessions===12&&n===9;
    out.textContent=(pass?'Đạt':'Chưa đạt')+' · '+r.sessions+' phiên · '+r.saved+' báo cáo · '+r.distinct+' tài khoản ghi · '+n+' xung đột được chặn. Đã dọn dữ liệu thử.'+(error?' '+error.reason.message:'');
   }finally{b.disabled=false;}break;
  }
  case 'backup-drill':{
   b.disabled=true;
   try{
-   const d=await api('backup/drill',{id:b.dataset.id});
-   $('#backup-result').innerHTML=backupSummary(d)+'<p>Diễn tập thành công · '+d.verifiedTables+' bảng khớp từng trường. Đã dọn bản thử. SHA-256 khớp '+d.checked+'/'+d.summary.evidence+' tệp Drive (kiểm tra tối đa 3 tệp, tổng 25 MiB).</p>';
+   const out=$('#backup-result'),id=b.dataset.id;
+   let offset=0,digest,tables;
+   try{
+    out.textContent='Đang khôi phục vào bảng thử…';
+    for(;;){
+     const d=await api('backup/drill',{id,offset,digest});
+     if(!offset){digest=d.digest;tables=d.verifiedTables;}
+     if(!digest||digest!==d.digest||!tables)throw Error('Không xác nhận được bản sao.');
+     offset+=d.checked;
+     out.textContent='Đã đối chiếu '+offset+'/'+d.summary.evidence+' tệp Drive…';
+     if(d.next===null){
+      if(offset!==d.summary.evidence)throw Error('Thiếu tệp kiểm tra.');
+      out.innerHTML=backupSummary(d)+'<p>Diễn tập thành công · '+tables+' bảng khớp từng trường. Đã dọn bản thử. SHA-256 khớp '+offset+'/'+d.summary.evidence+' tệp Drive.</p>';break;
+     }
+     if(!d.checked||d.next!==offset)throw Error('Thứ tự kiểm tra không hợp lệ.');
+    }
+   }catch(err){out.textContent='Chưa hoàn tất. Đã kiểm tra '+offset+' tệp. '+err.message;throw err;}
   }finally{b.disabled=false;}break;
  }
  case 'backup-create':{b.disabled=true;try{const d=await api('backup/create',{});await loadState();const out=$('#backup-result');if(out)out.innerHTML=backupSummary(d);await refreshBackups();toast('Đã lưu và đối chiếu bản sao mã hóa trên Drive');}finally{b.disabled=false;}break;}
@@ -352,10 +367,10 @@ document.addEventListener('submit',async e=>{
    sendingReport=true;f.setAttribute('aria-busy','true');$('#upload-progress').classList.remove('error');
    for(const el of f.querySelectorAll('input,select,textarea'))el.disabled=true;
    const sig=JSON.stringify(files.map(f=>[f.name,f.size,f.lastModified]));let pending=pendingReports.get(f);
-   if(!pending||pending.sig!==sig||files.some((file,i)=>file!==pending.files[i])){pending={id:M.uid(),sig,files,ids:files.map(()=>M.uid())};pendingReports.set(f,pending);}
-   for(let i=0;i<files.length;i++){
+   if(!pending||pending.sig!==sig||files.some((file,i)=>file!==pending.files[i])){pending={id:M.uid(),sig,files,confirmed:0,ids:files.map(()=>M.uid())};pendingReports.set(f,pending);}
+   for(let i=pending.confirmed;i<files.length;i++){
     $('#upload-progress').textContent='Đang gửi minh chứng '+(i+1)+'/'+files.length+' đến Drive…';
-    const form=new FormData();form.append('id',pending.ids[i]);form.append('reportId',pending.id);form.append('kpiId',k.id);form.append('file',files[i]);await api('upload',form);
+    const form=new FormData();form.append('id',pending.ids[i]);form.append('reportId',pending.id);form.append('kpiId',k.id);form.append('file',files[i]);await api('upload',form);pending.confirmed=i+1;
    }
    $('#upload-progress').textContent='Đang lưu báo cáo trên máy chủ…';
    await mutate('report',{id:pending.id,kpiId:k.id,values,notes:String(d.get('notes')),date:String(d.get('date')),fileIds:pending.ids,lastReportId:M.latest(s,k)?.id??null});
