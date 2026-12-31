@@ -27,3 +27,8 @@ The repository uses synthetic records. Deployment configuration and operational 
 - [x] Anonymous API denial tests and static asset allowlist. Optional catalog-lock.json stores a reference digest and count instead of shipping source records. Locked builds require recovery from backup when the database is empty.
 - [x] Install prompt when supported, standalone manifest, two icons, standalone help and offline fallback. No application caching of API responses, credential forms or evidence.
 - [ ] Validate physical device installation. Confirm domain ownership and callback settings before changing hosts.
+
+## Cloudflare Free • Cổng truy cập thử
+- [x] Mã Worker, cấu hình và [hướng dẫn vận hành](../cloudflare/README.md). Giữ nguyên máy chủ dữ liệu, tách phiên theo địa chỉ.
+- [x] Kiểm thử cục bộ hai tài khoản với dữ liệu giả lập, đăng xuất, xung đột báo cáo, chuyển tiếp tệp mẫu và tài nguyên PWA.
+- [ ] Xác nhận địa chỉ workers.dev được cấp, đăng nhập trên hạ tầng thật và nghiệm thu từ thiết bị di động. Duy trì địa chỉ cũ đến khi hoàn tất.

@@ -337,3 +337,71 @@ test('isolated online drill uses four login sessions, rejects conflict and clear
  assert.deepEqual(env.DB.raw.prepare('SELECT * FROM reports').all(),before);
  assert.equal(env.DB.raw.prepare('SELECT count(*) n FROM qa_accounts').get().n,0);
 });
+
+import {gateway} from '../cloudflare/worker.js'
+test('edge on two hostnames: anonymous login, shared data, evidence, conflict and logout',async()=>{
+ const sandbox={...env,DB:new D1()}
+ const post=async(path,user,body)=>worker.fetch(request(path,user,body),sandbox)
+ assert.equal((await post('/api/init',owner,{})).status,200)
+ const before=sandbox.DB.raw.prepare("SELECT * FROM kpis ORDER BY id").all()
+ assert.equal(before.length,77)
+ const names=['unit.qa@lab','institute.qa']
+ const credentials=[]
+ for(const [i,username] of names.entries()){
+  const r=await post('/api/mutate',owner,{action:'create-account',username,name:'QA '+i,role:i?'institute':'unit',unitId:i?null:catalog.units[0].id})
+  assert.equal(r.status,200)
+  credentials.push((await r.json()).credential)
+ }
+ const hosts=['https://qa.workers.dev','https://qa.example.test']
+ const cookies=['','']
+ let fileSeen=false
+ const send=async(url,opts)=>{
+  assert.equal(new URL(url).origin,origin)
+  assert.ok(!opts.headers.has('oai-authenticated-user-id'))
+  assert.ok(!opts.headers.has('authorization'))
+  assert.ok(!opts.headers.get('cookie')?.includes('unrelated'))
+  if(url.endsWith('/api/upload')){
+   const form=await new Request(url,{...opts,duplex:'half'}).formData()
+   assert.equal(await form.get('file').text(),'fixture')
+   fileSeen=true
+   return Response.json({ok:true})
+  }
+  return worker.fetch(new Request(url,{...opts,duplex:'half'}),sandbox)
+ }
+ const invoke=async(i,path,body)=>{
+  const headers={'Cookie':'unrelated=sample; '+cookies[i],Origin:hosts[i]}
+  if(body&&!(body instanceof FormData))headers['Content-Type']='application/json'
+  const response=await gateway(new Request(hosts[i]+path,{method:body?'POST':'GET',headers,body:body instanceof FormData?body:JSON.stringify(body)}),origin,send)
+  if(response.headers.has('set-cookie')){
+   const cookie=response.headers.get('set-cookie')
+   assert.match(cookie,/HttpOnly; Secure; SameSite=Strict/)
+   assert.doesNotMatch(cookie,/Domain=/i)
+   cookies[i]=cookie.split(';')[0]
+  }
+  return response
+ }
+ for(const i of [0,1]){
+  assert.equal((await invoke(i,'/api/state')).status,401)
+  assert.equal((await invoke(i,'/api/login',credentials[i])).status,200)
+  assert.equal((await (await invoke(i,'/api/session')).json()).authorized,true)
+ }
+ assert.notEqual(cookies[0],cookies[1])
+ // Clone into a synthetic year so no submission targets the original catalog.
+ assert.equal((await post('/api/mutate',owner,{action:'clone-year',from:2027,to:2099})).status,200)
+ const state=await (await invoke(0,'/api/state')).json()
+ const k=state.kpis.find(k=>k.year===2099&&k.unitId===catalog.units[0].id)
+ const data={action:'report',id:crypto.randomUUID(),lastReportId:null,kpiId:k.id,values:k.metrics.map(()=>null),notes:'QA',date:'2099-01-01',fileIds:[]}
+ assert.equal((await invoke(0,'/api/mutate',data)).status,200)
+ assert.ok((await (await invoke(1,'/api/state')).json()).reports.some(r=>r.id===data.id))
+ assert.equal((await invoke(1,'/api/mutate',{...data,id:crypto.randomUUID()})).status,409)
+ const form=new FormData()
+ form.set('file',new File(['fixture'],'sample.txt'))
+ assert.equal((await invoke(0,'/api/upload',form)).status,200)
+ assert.equal(fileSeen,true)
+ for(const i of [0,1]){
+  assert.equal((await invoke(i,'/api/backup/list')).status,404)
+  assert.equal((await invoke(i,'/api/logout',{})).status,200)
+  assert.equal((await invoke(i,'/api/state')).status,401)
+ }
+ assert.deepEqual(sandbox.DB.raw.prepare('SELECT * FROM kpis WHERE year=2027 ORDER BY id').all(),before)
+})
