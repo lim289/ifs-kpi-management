@@ -39,16 +39,32 @@ setInterval(()=>syncState(),30000);window.addEventListener('focus',()=>syncState
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncState();});
 
 async function persist(msg){await loadState();render();if(msg)toast(msg);}
-const loginForm='<form id="login-form" style="margin-top:20px"><div class="form-field"><label class="label">Tên đăng nhập</label><input aria-label="Tên đăng nhập" name="username" autocomplete="username" required maxlength="100"></div><div class="form-field"><label class="label">Mật khẩu</label><input aria-label="Mật khẩu" type="password" name="password" autocomplete="current-password" required maxlength="128"></div><button class="btn primary" type="submit">Đăng nhập</button><p id="login-error" role="alert" class="inline-note"></p></form>';
+let installEvent;
+function enableInstall(){
+ const el=document.getElementById('install-ifs');
+ if(el)el.hidden=!installEvent;
+}
+window.addEventListener('beforeinstallprompt',e=>{
+ // Keep the browser's own prompt when the user is already in the dashboard.
+ if(!document.getElementById('install-ifs'))return;
+ e.preventDefault();installEvent=e;enableInstall();
+});
+window.addEventListener('appinstalled',()=>{installEvent=null;enableInstall();});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
+window.addEventListener('pageshow',e=>{if(e.persisted){clearSessionView();start();}});
+window.addEventListener('online',()=>{if(actor)syncState();});
+const installHelp='<details class="install-note"><summary>Dùng IFS KPI như ứng dụng</summary><p>Trên iPhone, mở bằng Safari, chọn Chia sẻ rồi Thêm vào Màn hình chính. Trên Android, tìm Cài đặt ứng dụng hoặc Thêm vào màn hình chính trong menu Chrome.</p><p>Cần mạng để xem và nộp báo cáo. Trên máy dùng chung, nhớ đăng xuất khi làm xong.</p></details>';
+const loginForm='<form id="login-form" style="margin-top:20px"><div class="form-field"><label class="label">Tên đăng nhập</label><input aria-label="Tên đăng nhập" name="username" autocapitalize="none" spellcheck="false" autocomplete="username" required maxlength="100"></div><div class="form-field"><label class="label">Mật khẩu</label><input aria-label="Mật khẩu" type="password" name="password" autocomplete="current-password" required maxlength="128"></div><button class="btn primary" type="submit">Đăng nhập</button><p id="login-error" role="alert" class="inline-note"></p></form>';
 function gate(title,description,button=''){
- app.innerHTML='<div class="login-screen"><div class="login-panel"><div class="unit-icon" style="margin-bottom:18px">'+icon('leaf')+'</div><h1>IFS KPI</h1><h2>'+esc(title)+'</h2><p class="inline-note">'+esc(description)+'</p>'+button+'<div style="margin-top:20px"><a href="/signin-with-chatgpt?return_to=/" target="_top">Đăng nhập quản trị bằng ChatGPT</a> · <a href="/signout-with-chatgpt?return_to=/" target="_top">Đăng xuất</a></div></div></div>';
+ app.innerHTML='<div class="login-screen"><div class="login-panel"><div class="unit-icon" style="margin-bottom:18px">'+icon('leaf')+'</div><h1>IFS KPI</h1><h2>'+esc(title)+'</h2><p class="inline-note">'+esc(description)+'</p>'+button+'<button class="btn" id="install-ifs" data-action="install" hidden>Cài IFS KPI</button>'+installHelp+'<details class="install-note"><summary>Quản trị hệ thống</summary><a href="/signin-with-chatgpt?return_to=/" target="_top">Đăng nhập Owner</a></details></div></div>';
+ enableInstall();
 }
 function clearSessionView(){s=null;actor=null;selected=null;modal=null;page='dashboard';targetPreview=null;evidencePage=null;overlay.innerHTML='';app.innerHTML='';}
 async function start(){
  try{const session=await api('session');
  if(!session.initialized){gate('Khởi tạo hệ thống',session.canInitialize?'Bạn đã đăng nhập đúng tài khoản Owner. Khởi tạo 77 KPI năm 2027 và cơ sở dữ liệu trống, không sao chép kết quả giả lập.':'Hệ thống đang chờ Owner khởi tạo dữ liệu.',session.canInitialize?btn('Khởi tạo KPI 2027','initialize','plus','','primary')+'<hr><form id="restore-form"><h3>Khôi phục cơ sở dữ liệu trống</h3><p class="inline-note">Chỉ dùng tệp mã hóa từ hệ thống này và giữ nguyên khóa bảo mật gốc. Không thể ghi đè dữ liệu đang hoạt động.</p><div class="form-field"><label class="label" for="restore-file">Tệp sao lưu .ifsbak</label><input id="restore-file" name="backup" type="file" accept=".ifsbak" required></div><div class="form-field"><label class="label" for="restore-confirm">Nhập KHOI PHUC CO SO DU LIEU TRONG</label><input id="restore-confirm" name="confirm" required autocomplete="off"></div><button class="btn primary" type="submit">Khôi phục từ bản sao</button></form>':'');return;}
  if(session.canActivate){gate('Kích hoạt tài khoản','Email '+session.email+' đã được cấp vai trò. Kích hoạt để gắn danh tính đăng nhập với tài khoản IFS KPI.',btn('Kích hoạt tài khoản','activate','check','','primary'));return;}
- if(!session.authorized){gate('Đăng nhập hệ thống','Sử dụng tên đăng nhập và mật khẩu do quản trị viên IFS cấp.',loginForm);return;}
+ if(!session.authorized){gate('Đăng nhập hệ thống','Nhập tài khoản được Viện cấp để tiếp tục.',loginForm);return;}
  await loadState();render();checkWeeklyBackup();
  }catch(e){gate('Không thể kết nối',e.message,btn('Thử lại','reload','history','','primary'));}
 }
@@ -228,6 +244,7 @@ document.addEventListener('click',async e=>{
  if(b.tagName==='BUTTON'&&b.type==='submit'&&b.closest('form'))e.preventDefault();
  try{
  switch(a){
+ case 'install':{const event=installEvent;installEvent=null;enableInstall();if(event)await event.prompt();break;}
  case 'initialize': b.disabled=true;await api('init',{});await start();break;
  case 'activate': b.disabled=true;await api('activate',{});await start();break;
  case 'reload': await start();break;

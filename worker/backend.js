@@ -13,7 +13,7 @@ const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const admin=a=>a.role==='owner'||a.role==='dev';
 const actorLabel=a=>a.role==='owner'?'Quản trị hệ thống':a.name;
 const protectedKpi=k=>k.year===2027&&k.source_row!==null;
-const safeHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com"};
+const safeHeaders={'X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com"};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...safeHeaders,'Content-Type':'application/json; charset=utf-8'}});
 const sql=(env,statement,...args)=>env.DB.prepare(statement).bind(...args);
 const rows=async(env,st,...args)=>(await sql(env,st,...args).all()).results;
@@ -54,6 +54,7 @@ async function init(env,who,catalog){
  await sql(env,'INSERT OR IGNORE INTO app_meta(id,rev,initialized) VALUES(1,0,0)').run();
  const meta=await getMeta(env);
  if(meta.initialized)return;
+ assert(!catalog.digest,409,'Chỉ được phục hồi dữ liệu đã sao lưu.');
  const owner={id:uuid(),name:'Chủ sở hữu',role:'owner'};
  const st=[...catalog.units.map(u=>sql(env,'INSERT INTO units(id,data) VALUES(?,?)',u.id,JSON.stringify(u))),sql(env,'INSERT INTO years(year,locked) VALUES(?,0)',catalog.year),
  ...catalog.kpis.map(k=>sql(env,'INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) VALUES(?,?,?,?,?,?,?,?,?)',k.id,k.unitId,k.year,k.code,k.no,k.title,JSON.stringify(k.metrics),1,k.sourceRow)),
@@ -435,7 +436,7 @@ function* restoreChunks(t){
 function snapSummary(s){
  const t=s.tables,restoreStatements=1+Array.from(restoreChunks(t),()=>1).length;return {restoreStatements,restoreReady:restoreStatements<=45,createdAt:s.createdAt,revision:s.revision,kpis:t.kpis.length,official2027:t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length,active2027:t.kpis.filter(k=>k.year===2027&&k.active===1).length,accounts:t.accounts.length,reports:t.reports.length,evidence:t.evidence.filter(e=>e.state==='committed').length,reviews:t.reviews.length,audit:t.audit.length,years:t.years.length};
 }
-function checkSnapshot(s,catalog,env,who){
+async function checkSnapshot(s,catalog,env,who){
  assert(s?.format===1&&typeof s.createdAt==='string'&&Number.isSafeInteger(s.revision)&&s.revision>0&&s.tables&&Object.keys(s.tables).length===Object.keys(BACKUP_TABLES).length,400,'Bản sao không đúng định dạng.');
  for(const [table,columns] of Object.entries(BACKUP_TABLES)){
   const list=s.tables[table];assert(Array.isArray(list),400,'Thiếu bảng dữ liệu trong bản sao.');
@@ -449,7 +450,12 @@ function checkSnapshot(s,catalog,env,who){
  const ids=(table,key='id')=>new Set(t[table].map(r=>r[key]));
  const units=ids('units'),years=ids('years','year'),accounts=ids('accounts'),kpis=ids('kpis'),reports=ids('reports');
  const km=new Map(t.kpis.map(r=>[r.id,r])),rm=new Map(t.reports.map(r=>[r.id,r])),am=new Map(t.accounts.map(r=>[r.id,r]));
- assert(t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length===catalog.kpis.length&&catalog.kpis.every(c=>{const k=km.get(c.id);return k&&k.year===c.year&&k.unit_id===c.unitId&&k.code===c.code&&k.no===c.no&&k.source_row===c.sourceRow&&k.active===1&&k.title===c.title&&JSON.stringify(dbparse(k.metrics))===JSON.stringify(c.metrics);}),409,'Bản sao không khớp toàn bộ KPI nguồn chính thức. Không khôi phục.');
+ if(catalog.digest){
+  const canonical=t.kpis.filter(k=>k.year===2027&&k.source_row!==null)
+   .map(k=>[k.id,k.year,k.unit_id,k.code,k.no,k.source_row,k.active,k.title,dbparse(k.metrics)])
+   .sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+  assert(canonical.length===catalog.count&&await sha(JSON.stringify(canonical))===catalog.digest,409,'Danh mục gốc không khớp.');
+ }else assert(t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length===catalog.kpis.length&&catalog.kpis.every(c=>{const k=km.get(c.id);return k&&k.year===c.year&&k.unit_id===c.unitId&&k.code===c.code&&k.no===c.no&&k.source_row===c.sourceRow&&k.active===1&&k.title===c.title&&JSON.stringify(dbparse(k.metrics))===JSON.stringify(c.metrics);}),409,'Bản sao không khớp toàn bộ KPI nguồn chính thức. Không khôi phục.');
  assert(t.kpis.every(k=>units.has(k.unit_id)&&years.has(k.year))&&t.accounts.every(a=>a.unit_id===null||units.has(a.unit_id))&&t.local_credentials.every(c=>am.get(c.account_id)?.auth_kind==='local'&&typeof c.username==='string')&&t.reports.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id))&&t.reviews.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id)&&(r.resolved_by===null||accounts.has(r.resolved_by)))&&t.evidence.every(e=>kpis.has(e.kpi_id)&&accounts.has(e.actor_id)&&(e.state!=='committed'||(reports.has(e.report_id)&&rm.get(e.report_id)?.kpi_id===e.kpi_id&&rm.get(e.report_id)?.actor_id===e.actor_id))),400,'Bản sao có liên kết dữ liệu không hợp lệ.');
  return snapSummary(s);
 }
@@ -458,7 +464,7 @@ async function captureSnapshot(env,catalog,a){
  const q=await env.DB.batch([sql(env,'SELECT rev,initialized FROM app_meta WHERE id=1'),...entries.map(([t,cols])=>sql(env,'SELECT '+cols.join(',')+' FROM '+t+' ORDER BY rowid'))]);
  assert(q[0].results[0]?.initialized===1,409,'Hệ thống chưa được khởi tạo.');
  const snapshot={format:1,createdAt:iso(),revision:q[0].results[0].rev,tables:Object.fromEntries(entries.map(([t],i)=>[t,q[i+1].results]))};
- checkSnapshot(snapshot,catalog,env,a);return snapshot;
+ await checkSnapshot(snapshot,catalog,env,a);return snapshot;
 }
 async function encodeBackup(env,snapshot){
  const payload=JSON.stringify(snapshot);assert(enc.encode(payload).byteLength<=BACKUP_MAX,413,'Bản sao dữ liệu vượt 4 MB; cần phương án sao lưu phân lô.');
@@ -469,7 +475,7 @@ async function decodeBackup(env,catalog,a,text){
  let wrapper,snapshot;try{wrapper=JSON.parse(text);}catch{fail(400,'Tệp sao lưu không hợp lệ.');}
  assert(wrapper?.format===BACKUP_FORMAT&&typeof wrapper.encrypted==='string',400,'Tệp sao lưu không đúng định dạng.');
  try{snapshot=JSON.parse(await decrypt(env,wrapper.encrypted));}catch{fail(400,'Không giải mã được bản sao: sai khóa hoặc tệp bị thay đổi.');}
- const summary=checkSnapshot(snapshot,catalog,env,a);return {snapshot,summary};
+ const summary=await checkSnapshot(snapshot,catalog,env,a);return {snapshot,summary};
 }
 async function backupContext(env,a){
  backupOwner(a);const c=await config(env),token=await accessToken(env,c);
@@ -683,7 +689,7 @@ export function createWorker(assets,catalog){return {async fetch(req,env){
  const u=new URL(req.url);try{
  if(u.pathname.startsWith('/api/'))return await api(req,env,catalog);
  if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Phương thức không hỗ trợ'},405);
- const asset=assets[u.pathname==='/'?'/index.html':u.pathname];if(!asset)return json({error:'Không tìm thấy trang'},404);
+ const key=u.pathname==='/'?'/index.html':u.pathname;const asset=Object.hasOwn(assets,key)?assets[key]:null;if(!asset)return json({error:'Không tìm thấy trang'},404);
  // HTML/CSS/client JS expose no KPI catalog, identities, tokens, or records.
  return new Response(req.method==='HEAD'?null:asset.binary?unb64(asset.content):asset.content,{headers:{...safeHeaders,'Content-Type':asset.type}});
  }catch(e){const status=e instanceof HttpError?e.status:500;const message=e instanceof HttpError?e.message:'Lỗi máy chủ. Vui lòng thử lại hoặc báo quản trị kỹ thuật.';if(status===500)console.error('IFS KPI backend failure',e?.name||'Error');if(u.pathname==='/api/drive/callback')return new Response(message+' Quay lại trang chính để tiếp tục.',{status,headers:{...safeHeaders,'Content-Type':'text/plain; charset=utf-8'}});return json({error:message},status);}

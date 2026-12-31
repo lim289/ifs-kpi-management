@@ -21,3 +21,9 @@ The repository uses synthetic records. Deployment configuration and operational 
 - [x] Automated tests for synthetic data and corrupt attachments. CSV is UTF-8 with BOM and comma separators. Use comma when importing manually.
 - [ ] Physical phones, desktop Excel, separate people behind the hosting gate and a full outage exercise on a second server remain acceptance checks. This drill does not simulate losing the server, keys or the Drive account.
 - [ ] Keep access restricted until the owner approves a specific audience. Existing hosting access and application permissions are separate. No external app store or new paid service is required by this release.
+
+## v0.12.0 • Anonymous sign-in shell and PWA
+- [x] Login by issued username and password. Admin sign-in is separate.
+- [x] Anonymous API denial tests and static asset allowlist. Optional catalog-lock.json stores a reference digest and count instead of shipping source records. Locked builds require recovery from backup when the database is empty.
+- [x] Install prompt when supported, standalone manifest, two icons, standalone help and offline fallback. No application caching of API responses, credential forms or evidence.
+- [ ] Validate physical device installation. Confirm domain ownership and callback settings before changing hosts.
