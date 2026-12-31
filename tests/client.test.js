@@ -22,11 +22,11 @@ test('directory backup writes completion marker only after independent read-back
  const f={id,filename:id+'.bin',name:'QA',size:data.length,sha256:createHash('sha256').update(data).digest('base64url')};
  const page={files:[f],next:null,total:1,bytes:data.length};
  let corrupt=true;
- const folder={getFileHandle:async name=>({createWritable:async()=>({write:async value=>files.set(name,value),close:async()=>{}}),getFile:async()=>corrupt?new Blob(['corrupt']):files.get(name)})};
- const ctx={actor:{id:'owner',role:'owner'},crypto,window:{showDirectoryPicker:async()=>({getDirectoryHandle:async()=>folder})},$:()=>status,api:async()=>page,fetch:async()=>new Response(data),btoa};
+ const folder={getFileHandle:async name=>({createWritable:async()=>({write:async value=>files.set(name,value),close:async()=>{}}),getFile:async()=>corrupt?new Blob(['corrupt']):new Blob([files.get(name)])})};
+ const ctx={actor:{id:'owner',role:'owner'},crypto,window:{showDirectoryPicker:async()=>({getDirectoryHandle:async()=>folder})},$:()=>status,api:async path=>path==='backup/offline'?{payload:'encrypted-data',revision:2,sha256:'test',files:[[id,f.sha256]]}:page,fetch:async()=>new Response(data),btoa};
  const fn=vm.runInNewContext(src.slice(src.indexOf('async function copyEvidence()'),src.indexOf('async function downloadFile('))+'\ncopyEvidence',ctx);
  await assert.rejects(fn());assert(!files.has('complete.json'));
- corrupt=false;await fn();assert.equal(JSON.parse(files.get('complete.json')).total,1);
+ corrupt=false;await fn();assert.equal(JSON.parse(files.get('complete.json')).total,1);assert.equal(files.get('data.ifsbak'),'encrypted-data');
 });
 
 test('lost upload and report acknowledgements reuse IDs and skip acknowledged files',async()=>{
@@ -41,4 +41,10 @@ test('lost upload and report acknowledgements reuse IDs and skip acknowledged fi
  await submit();
  assert.equal(uploads.length,3);assert.equal(uploads[1],uploads[2]);assert.notEqual(uploads[0],uploads[1]);
  assert.equal(reports.length,2);assert.equal(reports[0],reports[1]);
+});
+
+test('sign-in is username and password only',()=>{
+ const form=src.split("const loginForm=")[1].split('</form>')[0];
+ assert.deepEqual([...form.matchAll(/name="([^"]+)"/g)].map(m=>m[1]),['username','password']);
+ assert(!src.includes('credential.activation'));
 });

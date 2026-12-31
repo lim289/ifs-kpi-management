@@ -61,3 +61,8 @@ The repository uses synthetic records. Deployment configuration and operational 
 - Chỉ Owner quản lý Dev. Tài khoản đơn vị phải có đơn vị hợp lệ. Xóa tài khoản thu hồi phiên và giữ tên đăng nhập, báo cáo cùng lịch sử. Dùng Khóa nếu cần mở lại.
 - Owner xem Nhật ký hoạt động → Toàn bộ lịch sử, 100 dòng mỗi trang theo giờ Việt Nam. Nhật ký ghi sự kiện nghiệp vụ, không ghi từng lần xem trang. Tài khoản dùng chung chỉ xác định được tên đăng nhập.
 - Không thay đổi dữ liệu danh mục khi nâng cấp. Nghiệm thu thiết bị thật và phục hồi độc lập vẫn cần thực hiện.
+
+## v0.17.0
+- Đăng nhập hai trường, đổi mật khẩu tùy chọn, thu hồi phiên khi đặt lại. Không còn sử dụng mã phụ của các bản trước.
+- Sao lưu độc lập kèm data.ifsbak. Kiểm tra nội dung các minh chứng trước khi ghi complete.json. Xem [hướng dẫn vận hành](van-hanh.md).
+- Chờ nghiệm thu điện thoại thật và phục hồi trên hạ tầng độc lập.

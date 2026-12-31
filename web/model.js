@@ -25,9 +25,9 @@ export function assess(s,k){
 }
 export const isAdmin=a=>['owner','dev'].includes(a.role);
 export const canSee=(a,k)=>!!a&&!!k&&(isAdmin(a)||k.active)&&['owner','dev','institute','unit'].includes(a.role);
-export const canSeeEvidence=(a,k)=>canSee(a,k)&&(a.role!=='unit'||a.unitId===k.unitId);
+export const canSeeEvidence=(a,k)=>canSee(a,k)&&!a.previewOnly&&(a.role!=='unit'||a.unitId===k.unitId);
 export const canReport=(a,k,s)=>canSeeEvidence(a,k)&&k.active&&!s.years[k.year]?.locked;
-export const canReview=(a,k,s)=>['owner','dev','institute'].includes(a.role)&&k.active&&!s.years[k.year]?.locked;
+export const canReview=(a,k,s)=>isAdmin(a)&&k.active&&!s.years[k.year]?.locked;
 export const stats=(s,items)=>items.reduce((acc,k)=>(acc[assess(s,k).status]++,acc),{done:0,work:0,none:0,need:0});
 export function validateValues(k,values){
  if(values.length!==k.metrics.length)throw Error('Sai số lượng chỉ tiêu');
@@ -61,7 +61,7 @@ export function initial(catalog,seed=true){
  const s={units:catalog.units,kpis:catalog.kpis,years:{[catalog.year]:{locked:false}},reports:[],reviews:[],audit:[],accounts:[
  {id:'owner',role:'owner',name:'Chủ sở hữu (cá nhân)',active:true},
  {id:'dev',role:'dev',name:'Quản trị kỹ thuật (Dev)',active:true},
- {id:'institute',role:'institute',name:'Lãnh đạo Viện',active:true},
+ {id:'institute',role:'institute',name:'Viện',active:true},
  ...catalog.units.map(u=>({id:'unit-'+u.id,role:'unit',unitId:u.id,name:u.short,active:true}))]};
  if(seed){
   for(const [i,k] of catalog.kpis.entries())if(i%4===0||i%7===1){
@@ -74,7 +74,7 @@ export function initial(catalog,seed=true){
    });
    s.reports.push({id:'demo-'+k.id,kpiId:k.id,values,notes:'Dữ liệu minh họa, không phải báo cáo thực tế.',files:[],date:catalog.year+'-01-15',actor:catalog.units.find(u=>u.id===k.unitId).short,createdAt:catalog.year+'-01-15T08:00:00+07:00'});
   }
-  for(const k of catalog.kpis.filter((k,i)=>i%19===0))s.reviews.push({id:'demo-review-'+k.id,kpiId:k.id,type:'request',message:'Vui lòng bổ sung tài liệu minh chứng cho kết quả đã báo cáo. (Minh họa)',status:'open',actor:'Lãnh đạo Viện',createdAt:catalog.year+'-01-16T08:00:00+07:00'});
+  for(const k of catalog.kpis.filter((k,i)=>i%19===0))s.reviews.push({id:'demo-review-'+k.id,kpiId:k.id,type:'request',message:'Vui lòng bổ sung tài liệu minh chứng cho kết quả đã báo cáo. (Minh họa)',status:'open',actor:'Viện',createdAt:catalog.year+'-01-16T08:00:00+07:00'});
  }
  return s;
 }

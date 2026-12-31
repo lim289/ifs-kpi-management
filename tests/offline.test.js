@@ -26,7 +26,12 @@ test('full archive checks page chain and restores verified originals only to a f
  const run=()=>spawnSync(process.execPath,['scripts/recover-files.mjs',dir,target],{encoding:'utf8'});
  assert.notEqual(run().status,0);
  writeFileSync(join(dir,file),bytes);save(page,{...manifest,next:id});assert.notEqual(run().status,0);
- save(page,manifest);const r=run();assert.equal(r.status,0,r.stderr);assert.equal(JSON.parse(r.stdout).restored,1);
+ save(page,manifest);
+ const encrypted=JSON.stringify({format:'IFS-KPI-ENCRYPTED-1',encrypted:'fixture'});
+ save('complete.json',{...base,format:2,pages:[page],database:{filename:'data.ifsbak',sha256:createHash('sha256').update(encrypted).digest('base64url')}});
+ assert.notEqual(run().status,0);
+ writeFileSync(join(dir,'data.ifsbak'),'wrong');assert.notEqual(run().status,0);
+ writeFileSync(join(dir,'data.ifsbak'),encrypted);const r=run();assert.equal(r.status,0,r.stderr);assert.equal(JSON.parse(r.stdout).restored,1);
  assert.notEqual(run().status,0);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

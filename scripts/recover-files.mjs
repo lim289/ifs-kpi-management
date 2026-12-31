@@ -7,6 +7,14 @@ const [src,dest]=process.argv.slice(2);
 if(!src)throw Error('Thiếu thư mục sao lưu');
 const read=async name=>JSON.parse(await readFile(join(src,name),'utf8'));
 const complete=await read('complete.json'),records=new Map();
+if(complete.format===2||complete.database){
+ const db=complete.database;
+ if(db?.filename!=='data.ifsbak')throw Error('Thiếu dữ liệu sao lưu');
+ const file=join(src,db.filename);
+ if(!(await lstat(file)).isFile())throw Error('Bản dữ liệu không hợp lệ');
+ const raw=await readFile(file);
+ if(createHash('sha256').update(raw).digest('base64url')!==db.sha256||JSON.parse(raw).format!=='IFS-KPI-ENCRYPTED-1')throw Error('Sai dữ liệu sao lưu');
+}
 if(!Array.isArray(complete.pages)||!complete.pages.length)throw Error('Thiếu danh sách trang');
 let cursor=null,bytes=0;
 for(const [index,name] of complete.pages.entries()){
@@ -29,6 +37,7 @@ async function verify(path,f){
 for(const f of records.values())await verify(join(src,f.filename),f);
 if(dest){
  await mkdir(resolve(dest),{mode:0o700});
+ if(complete.database)await copyFile(join(src,'data.ifsbak'),join(dest,'data.ifsbak'),constants.COPYFILE_EXCL);
  const safe=s=>String(s).replace(/[^\p{L}\p{N}._ -]/gu,'_').replace(/^\.+|[ .]+$/g,'_').slice(0,120)||'_';
  for(const f of records.values()){
   const dir=join(dest,'year-'+safe(f.year),'kpi-'+safe(f.code),'report-'+safe(f.reportId));

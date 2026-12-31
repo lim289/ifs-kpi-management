@@ -57,4 +57,4 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #cc
  #report-form [type=submit]{width:100%;justify-content:center}
 }
 @media(display-mode:standalone){.side-footer .install-note{display:none}}
-.nav .nav-password{background:transparent;color:inherit;border:0;justify-content:flex-start;width:100%}.admin-row{flex-wrap:wrap}#activation{margin:12px 0;font-size:14px}#activation summary{cursor:pointer;color:#075746}.form-field[hidden]{display:none!important}
+.nav .nav-password{background:transparent;color:inherit;border:0;justify-content:flex-start;width:100%}.admin-row{flex-wrap:wrap}.form-field[hidden]{display:none!important}

@@ -60,7 +60,7 @@ test('server authorization, immutable real data, accounts, cross-unit access, lo
  assert.equal((await mut(cl,'review',review)).status,403);
  assert.equal((await mut(dev,'review',review)).status,200);
  const comment={...review,id:crypto.randomUUID(),type:'comment',message:'Nhận xét của Viện'};
- assert.equal((await mut(inst,'review',comment)).status,200);
+ assert.equal((await mut(inst,'review',comment)).status,403);
  assert.equal((await mut(owner,'review',{...comment,id:crypto.randomUUID()})).status,200);
  assert((await call('/api/state',bio)).data.reviews.some(r=>r.id===review.id));
  assert.equal((await mut(cl,'resolve',{kpiId:k.id,id:review.id})).status,403);
@@ -129,6 +129,10 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   }
   assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM reports WHERE id=?').get(reportId).n,1);
   const get=await worker.fetch(request('/api/evidence/'+id,cl),env);assert.equal(get.status,200);assert.equal(await get.text(),'SYNTHETIC TEST BYTES');
+  for(const u of [cl,inst,dev])assert.equal((await call('/api/backup/offline',u,{})).status,403);
+  const offline=await call('/api/backup/offline',owner,{});
+  assert.equal(offline.status,200);assert.equal(JSON.parse(offline.data.payload).format,'IFS-KPI-ENCRYPTED-1');
+  assert(offline.data.files.some(([key])=>key===id));
   const manifest=await call('/api/backup/evidence',owner);assert.equal(manifest.status,200);assert.equal(manifest.data.format,'IFS-KPI-EVIDENCE-MANIFEST-1');assert(manifest.data.files.some(f=>f.id===id&&f.filename===id+'.bin'));assert.equal((await call('/api/backup/evidence',dev)).status,403);assert.equal((await call('/api/backup/evidence',cl)).status,403);
   const info=[...remote.values()].find(f=>f.appProperties?.ifsEvidence===id),originalBytes=info.bytes;
   info.bytes=new Uint8Array(originalBytes.byteLength).fill(42).buffer;
@@ -153,8 +157,8 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   assert.equal((await call('/api/upload',cl,uploadForm(new File(['over'],'eleven.txt'),crypto.randomUUID(),multi))).status,413);
   assert.equal((await mut(cl,'report',{id:multi,kpiId:ks.id,values:[99],notes:'10 files',date:'2027-01-22',fileIds})).status,200);
   // Real backend logic against a mocked Drive; restore into an independently empty database.
-  const qaPassword='Synthetic-Test-Password-234',qaUser='backup.test@ifs.example';
-  const qa=await mut(owner,'create-account',{username:qaUser,name:'Backup test',role:'unit',unitId:'CL'});assert.equal(qa.status,200);assert.equal((await call('/api/login',null,{...qa.data.credential,newPassword:qaPassword})).status,200);
+  const qaPassword='12345678',qaUser='backup.test@ifs.example';
+  const qa=await mut(owner,'create-account',{username:qaUser,name:'Backup test',role:'unit',unitId:'IT'});assert.equal(qa.status,200);assert.equal((await call('/api/login',null,qa.data.credential)).status,200);
   assert.equal((await call('/api/backup/create',dev,{})).status,403);
   assert.equal((await call('/api/backup/list',cl)).status,403);
   assert.equal((await call('/api/backup/weekly',dev,{})).status,403);
@@ -236,16 +240,16 @@ test('username accounts, scoped permissions, cookies, logout, reset and lock',as
  const anon=await call('/api/session',null);assert.equal(anon.data.authorized,false);assert.equal(anon.data.localLogin,true);
  assert.equal((await call('/api/state',null)).status,401);assert.equal((await call('/api/evidence/'+crypto.randomUUID(),null)).status,401);
  const provision=await mut(owner,'create-account',{username:'dev-local',name:'Dev local',role:'dev'});assert.equal(provision.status,200);
- const cred=provision.data.credential;assert.equal(cred.password,'12345678');assert(cred.activation.length>=16);assert(!JSON.stringify(env.DB.raw.prepare('SELECT * FROM local_credentials').all()).includes(cred.activation));
- const signin=async(c)=>worker.fetch(request('/api/login',null,{...c,newPassword:crypto.randomUUID()}),env);
+ const cred=provision.data.credential;assert.notEqual(cred.password,'12345678');assert(cred.password.length>=16);assert(!JSON.stringify(env.DB.raw.prepare('SELECT * FROM local_credentials').all()).includes(cred.password));
+ const signin=async(c)=>worker.fetch(request('/api/login',null,c),env);
  const login=await signin(cred);assert.equal(login.status,200);const rawCookie=login.headers.get('Set-Cookie');assert.match(rawCookie,/HttpOnly; Secure; SameSite=Strict/);
  const cookie=rawCookie.split(';')[0],opts={headers:{Cookie:cookie}};
  let devState=await call('/api/state',null,undefined,opts);assert.equal(devState.data.actor.role,'dev');assert.equal(devState.data.actor.username,'dev-local');assert.equal(devState.data.actor.email,null);assert(!devState.data.accounts.some(a=>a.role==='owner'));
- const create=await call('/api/mutate',null,{action:'create-account',username:'unit-local',name:'Unit local',role:'unit',unitId:'CL'},opts);assert.equal(create.status,200);
+ const create=await call('/api/mutate',null,{action:'create-account',username:'unit-local',name:'Unit local',role:'unit',unitId:'TH'},opts);assert.equal(create.status,200);
  assert.equal((await call('/api/mutate',null,{action:'create-account',username:'forged-dev',name:'x',role:'dev'},opts)).status,403);
  const localLogin=await signin(create.data.credential);assert.equal(localLogin.status,200);const unitOpts={headers:{Cookie:localLogin.headers.get('Set-Cookie').split(';')[0]}};
  const unitState=await call('/api/state',null,undefined,unitOpts);assert.equal(unitState.data.kpis.length,154);assert.equal(unitState.data.units.length,6);
- const other=devState.data.kpis.find(k=>k.unitId!=='CL'&&k.year===2027);
+ const other=devState.data.kpis.find(k=>k.unitId!=='TH'&&k.year===2027);
  assert.equal((await call('/api/mutate',null,{action:'report',id:crypto.randomUUID(),kpiId:other.id,values:other.metrics.map(()=>null),notes:'test',date:'2027-01-20',fileIds:[]},unitOpts)).status,403);
  const localReview={action:'review',id:crypto.randomUUID(),kpiId:other.id,type:'request',message:'test local dev request'};
  assert.equal((await call('/api/mutate',null,localReview,opts)).status,200);
@@ -254,38 +258,36 @@ test('username accounts, scoped permissions, cookies, logout, reset and lock',as
  assert.equal((await call('/api/mutate',null,localReport,opts)).status,200);
  assert.equal((await call('/api/mutate',null,localReport,{...opts,origin:'https://evil.example'})).status,403);
  const target=devState.data.actor.id;
- const reset=await mut(owner,'reset-password',{id:target});assert.equal(reset.status,200);assert.notEqual(reset.data.credential.activation,cred.activation);
+ const reset=await mut(owner,'reset-password',{id:target});assert.equal(reset.status,200);assert.notEqual(reset.data.credential.password,cred.password);
  assert.equal((await call('/api/state',null,undefined,opts)).status,401);
  assert.equal((await signin(cred)).status,401);
  const newLogin=await signin(reset.data.credential);assert.equal(newLogin.status,200);const newOpts={headers:{Cookie:newLogin.headers.get('Set-Cookie').split(';')[0]}};
  assert.equal((await call('/api/logout',null,{},newOpts)).status,200);assert.equal((await call('/api/state',null,undefined,newOpts)).status,401);
  assert.equal((await mut(owner,'toggle-account',{id:target})).status,200);assert.equal((await signin(reset.data.credential)).status,401);
  const audit=env.DB.raw.prepare('SELECT * FROM audit').all();
- assert(!JSON.stringify(audit).includes(cred.activation));assert(audit.some(x=>x.action==='Đăng nhập thành công'));assert(audit.some(x=>x.action==='Đăng nhập thất bại'));assert(audit.some(x=>x.action==='Đăng xuất'));
+ assert(!JSON.stringify(audit).includes(cred.password));assert(audit.some(x=>x.action==='Đăng nhập thành công'));assert(audit.some(x=>x.action==='Đăng nhập thất bại'));assert(audit.some(x=>x.action==='Đăng xuất'));
  for(let i=0;i<6;i++)await signin({username:'absent-user',password:'bad'});
  assert.equal((await signin({username:'absent-user',password:'bad'})).status,429);
 });
 
-test('one-time activation and reset; no plaintext, old sessions revoked, protected roles',async()=>{
+test('two-field login and reset; no plaintext, old sessions revoked, protected roles',async()=>{
  const first='Custom-QA-Password-Alpha',second='Custom-QA-Password-Beta';
- const data={username:'chosen-qa',name:'QA custom',role:'unit',unitId:'CL'};
+ const data={username:'chosen-qa',name:'QA custom',role:'unit',unitId:'LS'};
  assert.equal((await mut(dev,'create-account',{...data,password:'short'})).status,400);
  assert.equal((await mut(dev,'create-account',{...data,password:42})).status,400);
  const created=await mut(dev,'create-account',data);assert.equal(created.status,200);assert.equal(created.data.credential.password,'12345678');
  const account=(await call('/api/state',owner)).data.accounts.find(a=>a.username===data.username);
  const mac=env.DB.raw.prepare('SELECT password_mac FROM local_credentials WHERE account_id=?').get(account.id).password_mac;
- assert.match(mac,/^pending:\d+:v2\$100000\$/);assert(!mac.includes(first));
+ assert.match(mac,/^v2\$100000\$/);assert(!mac.includes(first));
  const login=async password=>worker.fetch(request('/api/login',null,{username:data.username,password}),env);
- assert.equal((await login('12345678')).status,401);
- const activate=(cred,newPassword)=>worker.fetch(request('/api/login',null,{...cred,newPassword}),env);
- const r=await activate(created.data.credential,first);assert.equal(r.status,200);const opts={headers:{Cookie:r.headers.get('Set-Cookie').split(';')[0]}};
+ const r=await login('12345678');assert.equal(r.status,200);const opts={headers:{Cookie:r.headers.get('Set-Cookie').split(';')[0]}};
  assert.equal((await call('/api/state',null,undefined,opts)).data.actor.role,'unit');
  assert.equal((await mut(inst,'reset-password',{id:account.id,password:second})).status,403);
  assert.equal((await call('/api/mutate',null,{action:'reset-password',id:account.id,password:second},opts)).status,403);
  assert.equal((await mut(dev,'reset-password',{id:account.id,password:'too-short'})).status,400);
  const reset=await mut(dev,'reset-password',{id:account.id});assert.equal(reset.status,200);assert.equal(reset.data.credential.password,'12345678');
  assert.equal((await call('/api/state',null,undefined,opts)).status,401);
- assert.equal((await login(first)).status,401);assert.equal((await activate(reset.data.credential,second)).status,200);
+ assert.equal((await login(first)).status,401);assert.equal((await login(reset.data.credential.password)).status,200);
  assert(!JSON.stringify(env.DB.raw.prepare('SELECT * FROM audit').all()).includes(second));
  assert(!JSON.stringify((await call('/api/state',owner)).data).includes(second));
  const protectedAccount=(await call('/api/state',owner)).data.accounts.find(a=>a.role==='owner');
@@ -293,11 +295,13 @@ test('one-time activation and reset; no plaintext, old sessions revoked, protect
 });
 
 test('username dot and @; cross-client shared revision and stale report guard',async()=>{
+ const oldUnit=(await call('/api/state',owner)).data.accounts.find(x=>x.email===cl[0]);
+ assert.equal((await mut(owner,'toggle-account',{id:oldUnit.id})).status,200);
  const created=await mut(owner,'create-account',{username:'QA.Sync@IFS.Example',name:'QA shared',role:'unit',unitId:'CL'});
  assert.equal(created.status,200);assert.equal(created.data.credential.username,'qa.sync@ifs.example');
  assert.equal((await mut(owner,'create-account',{username:'bad@@ifs',name:'bad',role:'unit',unitId:'CL'})).status,400);
  assert.equal((await mut(owner,'create-account',{username:'QA.SYNC@IFS.EXAMPLE',name:'duplicate',role:'unit',unitId:'CL'})).status,409);
- const logged=await worker.fetch(request('/api/login',null,{...created.data.credential,username:'QA.Sync@IFS.Example',newPassword:'QA-sync-Password-123'}),env);assert.equal(logged.status,200);
+ const logged=await worker.fetch(request('/api/login',null,{...created.data.credential,username:'QA.Sync@IFS.Example'}),env);assert.equal(logged.status,200);
  const opts={headers:{Cookie:logged.headers.get('Set-Cookie').split(';')[0],'CF-Connecting-IP':'192.0.2.1'}};
  const initial=(await call('/api/state',null,undefined,opts)).data, k=initial.kpis.find(k=>k.year===2027&&k.unitId==='CL');
  const last=initial.reports.filter(r=>r.kpiId===k.id).at(-1)?.id??null;
@@ -378,7 +382,7 @@ test('edge on two hostnames: anonymous login, shared data, evidence, conflict an
  for(const [i,username] of names.entries()){
   const r=await post('/api/mutate',owner,{action:'create-account',username,name:'QA '+i,role:i?'institute':'unit',unitId:i?null:catalog.units[0].id})
   assert.equal(r.status,200)
-  credentials.push({...(await r.json()).credential,newPassword:crypto.randomUUID()})
+  credentials.push((await r.json()).credential)
  }
  const hosts=['https://qa.workers.dev','https://qa.example.test']
  const cookies=['','']
@@ -453,7 +457,7 @@ test('mobile preview can read the dashboard but never upload, write or retrieve 
  assert.equal((await send('init',owner,{})).status,200);
  const credentials={username:'qa.edge@example.test'};
  const issued=await send('mutate',owner,{action:'create-account',name:'Mobile preview',role:'unit',unitId:'CL',...credentials});assert.equal(issued.status,200);
- const login=await send('login',null,{...(await issued.json()).credential,newPassword:crypto.randomUUID()});
+ const login=await send('login',null,(await issued.json()).credential);
  const headers={Cookie:login.headers.get('Set-Cookie').split(';')[0]};
  const state=await (await send('state',null,undefined,headers)).json();
  assert.equal(state.kpis.length,77);assert.equal(state.actor.previewOnly,true);
@@ -467,13 +471,13 @@ test('mobile preview can read the dashboard but never upload, write or retrieve 
 });
 
 test('self service, revocation, archive, owner-only history and dev protection',async()=>{
- const issue=await mut(dev,'create-account',{username:'staff.test',name:'Staff',role:'unit',unitId:'CL'});
- const c=issue.data.credential,current=crypto.randomUUID(),password=crypto.randomUUID();
+ const issue=await mut(dev,'create-account',{username:'staff.test',name:'Staff',role:'unit',unitId:'TN'});
+ const c=issue.data.credential,current=c.password,password=crypto.randomUUID();
  const auth=d=>worker.fetch(request('/api/login',null,d),env);
  const session=r=>({headers:{Cookie:r.headers.get('Set-Cookie').split(';')[0]}});
- assert.equal((await auth({...c,activation:'wrong',newPassword:current})).status,401);
- const opts=session(await auth({...c,newPassword:current}));
- assert.equal((await auth({...c,newPassword:password})).status,401);
+ assert.equal((await auth({...c,password:'wrong'})).status,401);
+ const opts=session(await auth(c));
+ assert.deepEqual(Object.keys(c).sort(),['password','username']);
  const id=(await call('/api/state',null,undefined,opts)).data.actor.id;
  const change=current=>call('/api/mutate',null,{action:'change-password',current,password},opts);
  assert.equal((await change('wrong')).status,403);
@@ -488,13 +492,9 @@ test('self service, revocation, archive, owner-only history and dev protection',
  assert.equal((await call('/api/audit',dev)).status,403);
  const history=(await call('/api/audit',owner)).data;
  assert(history.rows.some(row=>row.action==='Tự đổi mật khẩu'&&row.actorId===id));
- for(const secret of [password,current,c.activation])assert(!JSON.stringify(history).includes(secret));
+ for(const secret of [password,current])assert(!JSON.stringify(history).includes(secret));
 });
-test('owner can page beyond 1000 rows and expired activation cannot sign in',async()=>{
- const issued=await mut(dev,'create-account',{username:'expired.test',name:'QA',role:'unit',unitId:'CL'});
- const c=issued.data.credential;
- env.DB.raw.prepare("UPDATE local_credentials SET password_mac=replace(password_mac, substr(password_mac,9,13),'1000000000000') WHERE username=?").run(c.username);
- assert.equal((await call('/api/login',null,{...c,newPassword:crypto.randomUUID()})).status,401);
+test('owner can page beyond 1000 rows',async()=>{
  const row=env.DB.raw.prepare('SELECT * FROM audit LIMIT 1').get();
  const insert=env.DB.raw.prepare('INSERT INTO audit(id,actor_id,actor_label,action,detail,created_at) VALUES(?,?,?,?,?,?)');
  for(let i=0;i<1001;i++)insert.run(crypto.randomUUID(),row.actor_id,row.actor_label,'QA','sample',row.created_at);
@@ -506,4 +506,31 @@ test('owner can page beyond 1000 rows and expired activation cannot sign in',asy
   before=data.next;
  }while(before);
  assert.equal(seen.size,env.DB.raw.prepare('SELECT count(*) AS n FROM audit').get().n);
+});
+test('shared unit account: optional change, repeated login, reset, replacement and reactivation',async()=>{
+ const db={...env,DB:new D1()};
+ const post=(path,user,data,headers)=>worker.fetch(request('/api/'+path,user,data,{headers}),db);
+ await post('init',owner,{});
+ const issue=username=>post('mutate',owner,{action:'create-account',name:'Example',role:'unit',unitId:'CL',username});
+ const login=c=>post('login',null,c);
+ const c=(await (await issue('center-one')).json()).credential;
+ assert.equal((await issue('duplicate')).status,409);
+ assert.equal((await login({...c,password:''})).status,401);
+ const first=await login(c);assert.equal(first.status,200);
+ const headers={Cookie:first.headers.get('Set-Cookie').split(';')[0]};
+ const id=(await (await post('state',null,undefined,headers)).json()).actor.id;
+ assert.equal((await login(c)).status,200);
+ const password=crypto.randomUUID();
+ const change={action:'change-password',password,current:c.password};
+ assert.equal((await post('mutate',null,{...change,current:'wrong'},headers)).status,403);
+ assert.equal((await post('mutate',null,change,headers)).status,200);
+ assert.equal((await login({username:c.username,password})).status,200);
+ const reset=(await (await post('mutate',owner,{action:'reset-password',id})).json()).credential;
+ assert.equal(reset.password,'12345678');assert.deepEqual(reset,c);
+ assert.equal((await login({...c,password})).status,401);
+ assert.equal((await login(reset)).status,200);
+ const toggle=()=>post('mutate',owner,{action:'toggle-account',id});
+ assert.equal((await toggle()).status,200);
+ assert.equal((await issue('replacement')).status,200);
+ assert.equal((await toggle()).status,409);
 });

@@ -98,7 +98,7 @@ async function writableKpi(env,id,a,role){
  assert(k,404,'Không tìm thấy KPI');
  assert(!k.locked,409,'Năm KPI đã khóa.');
  if(role==='reporter')assert(k.active&&(a.role==='unit'?a.unit_id===k.unit_id:['owner','dev','institute'].includes(a.role)),403,'Không có quyền cập nhật KPI này.');
- if(role==='reviewer')assert(['owner','dev','institute'].includes(a.role)&&k.active,403,'Chỉ Owner, Dev hoặc Viện được nhận xét KPI đang hoạt động.');
+ if(role==='reviewer')assert(admin(a)&&k.active,403,'Chỉ Owner hoặc Dev được nhận xét KPI đang hoạt động.');
  if(role==='admin')assert(admin(a),403,'Chỉ Dev/Owner được quản trị KPI.');
  return k;
 }
@@ -155,23 +155,24 @@ async function mutate(env,a,d){
    const id=uuid();
    if(d.username!==undefined){
     const username=normalizeUsername(d.username);assert(validUsername(username),400,'Tên đăng nhập gồm 3–100 ký tự a-z, 0-9, dấu @, chấm, gạch dưới hoặc gạch ngang.');
-    const {password,activation,mac}=await issue(env,username,d);
+    const {password,mac}=await issue(env,username,d,role);await availableUnit(env,role,uid,username);
     st=[sql(env,"INSERT INTO accounts(id,email,principal,role,unit_id,name,active,created_at,auth_kind) VALUES(?,?,?,?,?,?,1,?,'local')",id,'local-'+id+'@accounts.invalid','local:'+id,role,uid,name,iso()),sql(env,'INSERT INTO local_credentials(account_id,username,password_mac,created_at,changed_at) VALUES(?,?,?,?,?)',id,username,mac,iso(),iso())];
-    credential={username,password,activation};label='Cấp tài khoản';detail={username,role,unitId:uid};
+    credential={username,password};label='Cấp tài khoản';detail={username,role,unitId:uid};
    }else{
-    const mail=email(d.email);assert(validEmail(mail)&&mail!==ownerEmail(env)&&!mail.endsWith('@accounts.invalid'),400,'Email không hợp lệ hoặc được bảo vệ.');
+    await availableUnit(env,role,uid);const mail=email(d.email);assert(validEmail(mail)&&mail!==ownerEmail(env)&&!mail.endsWith('@accounts.invalid'),400,'Email không hợp lệ hoặc được bảo vệ.');
     st=[sql(env,'INSERT INTO accounts(id,email,principal,role,unit_id,name,active,created_at) VALUES(?,?,NULL,?,?,?,?,?)',id,mail,role,uid,name,1,iso())];label='Cấp tài khoản';detail={email:mail,role,unitId:uid};
    }
   }else if(action==='archive-account'||action==='toggle-account'||action==='reset-password'){
    const target=await first(env,'SELECT a.*,lc.username FROM accounts a LEFT JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=?',d.id);assert(target&&target.principal!=='archived:'+target.id&&target.role!=='owner'&&target.id!==a.id&&(target.role!=='dev'||a.role==='owner'),403,'Không được thay đổi tài khoản này.');
+   if(action==='toggle-account'&&!target.active)await availableUnit(env,target.role,target.unit_id,target.username);
    if(action==='archive-account'){
     st=[sql(env,'UPDATE accounts SET active=0,principal=? WHERE id=?','archived:'+target.id,target.id),sql(env,'DELETE FROM local_sessions WHERE account_id=?',target.id),sql(env,"UPDATE local_credentials SET password_mac='retired',changed_at=? WHERE account_id=?",iso(),target.id)];
     label='Xóa tài khoản (giữ lịch sử)';
    }else if(action==='reset-password'){
     assert(target.auth_kind==='local'&&target.username,400,'Chỉ đặt lại mật khẩu cho tài khoản tên đăng nhập.');
-    const {password,activation,mac}=await issue(env,target.username,d);
+    const {password,mac}=await issue(env,target.username,d,target.role);
     st=[sql(env,'UPDATE local_credentials SET password_mac=?,changed_at=? WHERE account_id=?',mac,iso(),target.id),sql(env,'DELETE FROM local_sessions WHERE account_id=?',target.id)];
-    credential={username:target.username,password,activation};label='Đặt lại mật khẩu';
+    credential={username:target.username,password};label='Đặt lại mật khẩu';
    }else{st=[sql(env,'UPDATE accounts SET active=? WHERE id=?',target.active?0:1,target.id),sql(env,'DELETE FROM local_sessions WHERE account_id=?',target.id)];label=target.active?'Khóa tài khoản':'Mở tài khoản';}
    detail=target.username?{username:target.username}:{email:target.email};
   }else if(action==='save-kpi'){
@@ -225,10 +226,16 @@ async function passwordMac(env,username,password){
  return b64(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('ifs-local-v1\n'+username+'\n'+password))));
 }
 // New passwords use salted, peppered PBKDF2. Existing credentials remain valid until reset.
-async function issue(env,username,d){
- assert(!d.password,400,'Dùng mật khẩu khởi tạo và mã kích hoạt riêng.');
- const activation=random().slice(0,16);
- return {password:'12345678',activation,mac:'pending:'+Date.now()+':'+await passwordHash(env,username,activation)};
+async function availableUnit(env,role,unitId,username){
+ if(role!=='unit'||previewOnly({role,username}))return;
+ const active=await first(env,`SELECT a.id FROM accounts a LEFT JOIN local_credentials c ON c.account_id=a.id
+ WHERE a.active=1 AND a.role='unit' AND a.unit_id=? AND coalesce(c.username,'') NOT LIKE 'qa.edge@%' LIMIT 1`,unitId);
+ assert(!active,409,'Đơn vị đã có tài khoản hoạt động. Đặt lại mật khẩu hoặc khóa tài khoản cũ trước.');
+}
+async function issue(env,username,d,role){
+ assert(!d.password,400,'Hệ thống cấp mật khẩu ban đầu.');
+ const password=role==='dev'?random().slice(0,18):'12345678';
+ return {password,mac:await passwordHash(env,username,password)};
 }
 function personal(value){
  assert(typeof value==='string'&&value.trim().length>=12&&!value.includes('12345678'),400,'Chọn mật khẩu riêng từ 12 đến 128 ký tự, không chứa mật khẩu mặc định.');
@@ -260,21 +267,8 @@ async function login(req,env){
  await throttle(env,'user:'+await sha(username),bucket,6);
  await sql(env,'DELETE FROM login_throttle WHERE bucket<?',bucket-1).run();
  const ac=await first(env,"SELECT a.*,lc.username,lc.password_mac FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE lc.username=? AND a.auth_kind='local'",username);
- let mac=await passwordHash(env,username,password,ac?.password_mac??'legacy');
- if(ac?.active&&ac.password_mac.startsWith('pending:')&&password==='12345678'){
-  const [,issued,saved]=ac.password_mac.split(':');
-  if(Date.now()-Number(issued)<86400000&&typeof d.activation==='string'&&sameMac(saved,await passwordHash(env,username,d.activation.trim(),saved))){
-   const next=personal(d.newPassword);
-   assert(next!==d.activation.trim(),400,'Không dùng lại mã kích hoạt.');
-   mac=await passwordHash(env,username,next);
-   const rev=(await getMeta(env)).rev;
-   const current=await first(env,'SELECT password_mac FROM local_credentials WHERE account_id=?',ac.id);
-   assert(current?.password_mac===ac.password_mac&&(await first(env,'SELECT active FROM accounts WHERE id=?',ac.id))?.active,409,'Tài khoản đã thay đổi.');
-   await commit(env,rev,[sql(env,'UPDATE local_credentials SET password_mac=?,changed_at=? WHERE account_id=?',mac,iso(),ac.id),auditStmt(env,{...ac,username},'Kích hoạt và đổi mật khẩu',{username})]);
-   ac.password_mac=mac;
-  }
- }
- if(!ac||ac.password_mac.startsWith('pending:')||!sameMac(ac.password_mac,mac)||!ac.active){
+ const mac=await passwordHash(env,username,password,ac?.password_mac??'legacy');
+ if(!ac||!sameMac(ac.password_mac,mac)||!ac.active){
   await auditStmt(env,ac||{id:'anonymous',name:'Chưa xác thực'},'Đăng nhập thất bại',{method:'local'}).run();
   fail(401,'Tên đăng nhập hoặc mật khẩu không đúng.');
  }
@@ -705,7 +699,8 @@ async function api(req,env,catalog){
    const rev=(await getMeta(env)).rev;
    await throttle(env,'change:'+a.id,Math.floor(Date.now()/900000),6);
    const row=await first(env,'SELECT password_mac FROM local_credentials WHERE account_id=?',a.id);
-   assert(typeof d.current==='string'&&sameMac(row.password_mac,await passwordHash(env,a.username,d.current,row.password_mac)),403,'Mật khẩu hiện tại không đúng.');
+   const valid=typeof d.current==='string'&&sameMac(row.password_mac,await passwordHash(env,a.username,d.current,row.password_mac));
+   assert(valid,403,'Mật khẩu hiện tại không đúng.');
    const next=personal(d.password);assert(next!==d.current,400,'Mật khẩu mới phải khác mật khẩu cũ.');
    await commit(env,rev,[sql(env,'UPDATE local_credentials SET password_mac=?,changed_at=? WHERE account_id=?',await passwordHash(env,a.username,next),iso(),a.id),sql(env,'DELETE FROM local_sessions WHERE account_id=?',a.id),auditStmt(env,a,'Tự đổi mật khẩu',{username:a.username})]);
    return json({ok:true});
@@ -722,6 +717,16 @@ async function api(req,env,catalog){
  if(path==='/api/qa'&&req.method==='POST'){backupOwner(a);return json(await drill(env,await input(req)));}
  if(path==='/api/backup/drill'&&req.method==='POST'){backupOwner(a);return json(await rehearse(env,catalog,a,await input(req)));}
  if(path==='/api/backup/weekly'&&req.method==='POST')return json(await weeklyBackup(env,catalog,a));
+ if(path==='/api/backup/offline'&&req.method==='POST'){
+  backupOwner(a);
+  const snapshot=await captureSnapshot(env,catalog,a);
+  const payload=await encodeBackup(env,snapshot);
+  const {summary}=await decodeBackup(env,catalog,a,payload);
+  assert(summary.restoreReady,409,'Dữ liệu vượt giới hạn khôi phục một lần.');
+  const files=snapshot.tables.evidence.filter(f=>f.state==='committed').map(f=>[f.id,f.sha256]);
+  await auditStmt(env,a,'Xuất dữ liệu sao lưu độc lập',{revision:summary.revision,files:files.length}).run();
+  return json({payload,files,revision:summary.revision,sha256:await sha(payload)});
+ }
  if(path==='/api/backup/create'&&req.method==='POST')return json(await createBackup(env,catalog,a));
  if(path==='/api/backup/list'&&req.method==='GET')return json(await listBackups(env,a));
  if(path==='/api/backup/evidence'&&req.method==='GET')return json(await evidenceManifest(env,a,u.searchParams.get('after')));
