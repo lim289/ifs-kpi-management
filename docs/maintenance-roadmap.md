@@ -32,3 +32,9 @@ The repository uses synthetic records. Deployment configuration and operational 
 - [x] Mã Worker, cấu hình và [hướng dẫn vận hành](../cloudflare/README.md). Giữ nguyên máy chủ dữ liệu, tách phiên theo địa chỉ.
 - [x] Kiểm thử cục bộ hai tài khoản với dữ liệu giả lập, đăng xuất, xung đột báo cáo, chuyển tiếp tệp mẫu và tài nguyên PWA.
 - [ ] Xác nhận địa chỉ workers.dev được cấp, đăng nhập trên hạ tầng thật và nghiệm thu từ thiết bị di động. Duy trì địa chỉ cũ đến khi hoàn tất.
+
+## Cloudflare • 31/12/2026
+- [x] Worker activated. Verified the institutional sign-in page in two browser sessions, plus mobile installation guidance on the new hostname.
+- [x] Local automated tests cover temporary username login, separate sessions, shared mock data, stale writes and logout.
+- [x] Live sign-in through the Worker with a temporary unit account. Dashboard listed all 77 entries. Logout survived reload. Locked account rejected on subsequent login. No report submitted.
+- [ ] Verify physical-device installation and attachment round trip through the new host. Keep the original website and Drive configuration intact.

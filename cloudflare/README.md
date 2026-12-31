@@ -13,3 +13,6 @@ Cổng này phục vụ trang đăng nhập, PWA và API của tài khoản do V
 - Khi được cấp địa chỉ của đơn vị, quản trị DNS xác nhận cơ chế gắn tên miền được hỗ trợ. Nếu không quản lý vùng DNS trên Cloudflare, có thể gắn tên miền trực tiếp vào nền tảng gốc khi được phép. Không tự thay nameserver của trường.
 - Kiểm tra HTTPS, đăng nhập, báo cáo, minh chứng và đăng xuất trên địa chỉ mới. Cài lại PWA và đăng nhập lại khi đổi tên miền. Giữ đường dẫn cũ cho đến khi nghiệm thu xong.
 - Khi cần quay lại, dùng địa chỉ gốc. Việc tắt Worker không xóa dữ liệu nghiệp vụ. Phiên đăng nhập cũ cần được đăng xuất ở thiết bị tương ứng.
+
+## Phát hành bằng trình biên tập Cloudflare
+Bản dùng trình biên tập có thể chèn địa chỉ HTTPS công khai trực tiếp thay cho env.IFS_ORIGIN khi đóng gói. Hàm gateway chỉ dùng nội bộ, chỉ cần xuất mặc định trình xử lý fetch. Không ghi khóa bí mật vào mã. Kiểm tra lại địa chỉ gốc sau mỗi lần phát hành.
