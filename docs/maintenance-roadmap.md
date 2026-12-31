@@ -54,3 +54,10 @@ The repository uses synthetic records. Deployment configuration and operational 
 - [x] Loopback gateway test interrupted multipart upload mid-stream and dropped the next response after storage. Retry retained a single file. Client and backend tests separately verified lost acknowledgements, retained identifiers and rejection of edits presented as identical retries.
 - [ ] Real phone. Install from Safari or Chrome and launch from the home screen. Verify standalone login, keyboard and offline fallback. In a supervised QA window only, use an isolated test account and test item, interrupt an upload by switching networks, retry without closing the page, confirm one report and one matching file, log out, relaunch, then lock the QA account. Never use official indicators for this check.
 - [ ] Independent disaster recovery. A database snapshot links to original Drive files. Maintain a separately protected copy of original binaries and necessary recovery keys. A scratch-table drill alone cannot establish recovery after complete loss of Drive.
+
+## v0.15.0 • Tài khoản và truy vết
+- Cấp và đặt lại tài khoản nội bộ dùng mật khẩu ban đầu 12345678 kèm mã kích hoạt riêng dùng một lần trong 24 giờ. Chuyển mã riêng cho đúng người. Chọn mật khẩu cá nhân từ 12 đến 128 ký tự ngay trong biểu mẫu đăng nhập. Mã hết hạn cần đặt lại.
+- Đổi mật khẩu trong thanh bên cần mật khẩu hiện tại. Mọi phiên cũ mất hiệu lực. Owner dùng danh tính đăng nhập bên ngoài và đổi mật khẩu tại nhà cung cấp.
+- Chỉ Owner quản lý Dev. Tài khoản đơn vị phải có đơn vị hợp lệ. Xóa tài khoản thu hồi phiên và giữ tên đăng nhập, báo cáo cùng lịch sử. Dùng Khóa nếu cần mở lại.
+- Owner xem Nhật ký hoạt động → Toàn bộ lịch sử, 100 dòng mỗi trang theo giờ Việt Nam. Nhật ký ghi sự kiện nghiệp vụ, không ghi từng lần xem trang. Tài khoản dùng chung chỉ xác định được tên đăng nhập.
+- Không thay đổi dữ liệu danh mục khi nâng cấp. Nghiệm thu thiết bị thật và phục hồi độc lập vẫn cần thực hiện.
