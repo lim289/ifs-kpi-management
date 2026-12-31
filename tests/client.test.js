@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {createHash} from 'node:crypto';
+import * as M from '../web/model.js';
+const src=fs.readFileSync('web/app.js','utf8');
+const catalog=JSON.parse(fs.readFileSync('web/catalog.private.json','utf8'));
+test('client export produces 77 active rows, honors filters and file permissions',async()=>{
+ const state=M.initial(catalog,false),actor=state.accounts.find(a=>a.role==='unit');
+ let result;
+ const ctx={s:state,actor,M,Blob,year:2027,page:'dashboard',unitFilter:'',query:'',statusFilter:'',download:b=>result=b};
+ const code=src.split('\n').filter(x=>/^(const (unit|num|allItems)=|function (filtered|exportReport|fmtTarget)\()/.test(x)).join('\n');
+ vm.runInNewContext(code+'\nexportReport()',ctx);
+ const csv=Buffer.from(await result.arrayBuffer()).toString('utf8');
+ assert(csv.startsWith('\uFEFF'));assert.equal(csv.split('\r\n').length,78);assert(csv.includes('Giới hạn quyền xem'));
+ ctx.page='list';ctx.unitFilter=actor.unitId;vm.runInNewContext('exportReport()',ctx);
+ const filtered=await result.text();assert.equal(filtered.split('\r\n').length,12);assert(!filtered.includes('Giới hạn quyền xem'));
+});
+test('directory backup writes completion marker only after independent read-back',async()=>{
+ const data=Buffer.from('QA evidence'),id=crypto.randomUUID(),files=new Map(),status={};
+ const f={id,filename:id+'.bin',name:'QA',size:data.length,sha256:createHash('sha256').update(data).digest('base64url')};
+ const page={files:[f],next:null,total:1,bytes:data.length};
+ let corrupt=true;
+ const folder={getFileHandle:async name=>({createWritable:async()=>({write:async value=>files.set(name,value),close:async()=>{}}),getFile:async()=>corrupt?new Blob(['corrupt']):files.get(name)})};
+ const ctx={actor:{id:'owner',role:'owner'},crypto,window:{showDirectoryPicker:async()=>({getDirectoryHandle:async()=>folder})},$:()=>status,api:async()=>page,fetch:async()=>new Response(data),btoa};
+ const fn=vm.runInNewContext(src.slice(src.indexOf('async function copyEvidence()'),src.indexOf('async function downloadFile('))+'\ncopyEvidence',ctx);
+ await assert.rejects(fn());assert(!files.has('complete.json'));
+ corrupt=false;await fn();assert.equal(JSON.parse(files.get('complete.json')).total,1);
+});

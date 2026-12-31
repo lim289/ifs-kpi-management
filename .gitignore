@@ -6,3 +6,7 @@ node_modules/
 .sites-runtime/
 dist/
 *.sqlite*
+*.ifsbak
+IFS-evidence-*.json
+IFS-*/
+*.bin

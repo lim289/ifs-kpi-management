@@ -49,7 +49,7 @@ async function start(){
  if(!session.initialized){gate('Khởi tạo hệ thống',session.canInitialize?'Bạn đã đăng nhập đúng tài khoản Owner. Khởi tạo 77 KPI năm 2027 và cơ sở dữ liệu trống, không sao chép kết quả giả lập.':'Hệ thống đang chờ Owner khởi tạo dữ liệu.',session.canInitialize?btn('Khởi tạo KPI 2027','initialize','plus','','primary')+'<hr><form id="restore-form"><h3>Khôi phục cơ sở dữ liệu trống</h3><p class="inline-note">Chỉ dùng tệp mã hóa từ hệ thống này và giữ nguyên khóa bảo mật gốc. Không thể ghi đè dữ liệu đang hoạt động.</p><div class="form-field"><label class="label" for="restore-file">Tệp sao lưu .ifsbak</label><input id="restore-file" name="backup" type="file" accept=".ifsbak" required></div><div class="form-field"><label class="label" for="restore-confirm">Nhập KHOI PHUC CO SO DU LIEU TRONG</label><input id="restore-confirm" name="confirm" required autocomplete="off"></div><button class="btn primary" type="submit">Khôi phục từ bản sao</button></form>':'');return;}
  if(session.canActivate){gate('Kích hoạt tài khoản','Email '+session.email+' đã được cấp vai trò. Kích hoạt để gắn danh tính đăng nhập với tài khoản IFS KPI.',btn('Kích hoạt tài khoản','activate','check','','primary'));return;}
  if(!session.authorized){gate('Đăng nhập hệ thống','Sử dụng tên đăng nhập và mật khẩu do quản trị viên IFS cấp.',loginForm);return;}
- await loadState();render();
+ await loadState();render();checkWeeklyBackup();
  }catch(e){gate('Không thể kết nối',e.message,btn('Thử lại','reload','history','','primary'));}
 }
 const unit=id=>s.units.find(u=>u.id===id);
@@ -65,7 +65,7 @@ const options=(arr,val)=>arr.map(([v,t])=>'<option value="'+esc(v)+'" '+(String(
 function nav(label,p,ic){return '<button class="'+(page===p&&!unitFilter?'active':'')+'" data-action="nav" data-page="'+p+'">'+icon(ic)+esc(label)+'</button>';}
 function render(){
  const items=allItems(),st=M.stats(s,items),admin=M.isAdmin(actor),requests=s.reviews.filter(r=>r.type==='request'&&r.status!=='resolved'&&items.some(k=>k.id===r.kpiId)).length;
- app.innerHTML='<div class="layout"><aside class="sidebar"><div class="brand"><div class="mark">'+icon('leaf')+'</div><div><b>IFS KPI</b><small>Viện Lâm nghiệp và<br>Phát triển bền vững</small></div></div><div class="nav-label">QUẢN LÝ KPI</div><nav class="nav">'+nav('Tổng quan','dashboard','grid')+nav('Danh mục KPI','list','list')+nav('Yêu cầu bổ sung'+(requests?' ('+requests+')':''),'requests','message')+(admin?nav('Quản trị hệ thống','admin','settings')+nav('Nhật ký hoạt động','audit','history'):'')+'</nav><div class="nav-label">ĐƠN VỊ · '+year+'</div><div class="unit-nav">'+s.units.map(u=>'<button class="'+(unitFilter===u.id?'active':'')+'" data-action="unit" data-unit="'+u.id+'">'+icon(u.icon)+'<span>'+esc(u.short)+'</span><span class="counter">'+items.filter(k=>k.unitId===u.id).length+'</span></button>').join('')+'</div><div class="side-footer">IFS · Hệ thống theo dõi chỉ tiêu<br><br>Phiên bản 0.6.0 · Máy chủ</div></aside><main class="main"><header class="topbar">'+btn('','mobile','menu','','mobile-toggle')+'<div class="crumb">IFS KPI '+icon('chevron')+' '+({dashboard:'Tổng quan',list:'Danh mục KPI',requests:'Yêu cầu bổ sung',admin:'Quản trị',audit:'Nhật ký'}[page]||'Tổng quan')+'</div><div class="top-actions"><select aria-label="Năm KPI" id="year">'+options(Object.keys(s.years).sort().reverse().map(y=>[y,'Năm '+y+(s.years[y].locked?' · Khóa':'')]),year)+'</select><div class="avatar">'+esc(abbreviation(actor))+'</div><div class="account-info"><b>'+esc(actor.name)+'</b><small>'+esc(({owner:'Owner · Quản trị',dev:'Dev · Quản trị',institute:'Lãnh đạo Viện',unit:'Đơn vị'})[actor.role])+'</small></div>'+(actor.authKind==='local'?btn('Đăng xuất','logout','','','text'):btn('Đổi tài khoản','switch-local','','','text')+'<a class="btn text" href="/signout-with-chatgpt?return_to=/" target="_top">Đăng xuất</a>')+'</div></header><div class="content"><div class="demo-banner">'+icon(s.drive.connected?'check':'alert')+'<span><b>'+ (s.drive.connected?'Drive TUAF đã cấp quyền.':'Drive TUAF chưa kết nối.')+'</b> '+(s.drive.connected?'Kết quả và minh chứng được lưu trên máy chủ (quyền theo tài khoản).':'Có thể cập nhật kết quả; nộp tệp sẽ được bật sau khi Owner cấp quyền Google Drive.')+'</span></div><div class="sync-strip"><span id="sync-label"></span>'+btn('Làm mới dữ liệu','sync','history','','text')+'</div>'+ (page==='dashboard'?dashboard(items,st):page==='list'?listPage(items):page==='requests'?requestPage(items):page==='admin'&&admin?adminPage():page==='audit'&&admin?auditPage():dashboard(items,st))+'</div></main></div>';
+ app.innerHTML='<div class="layout"><aside class="sidebar"><div class="brand"><div class="mark">'+icon('leaf')+'</div><div><b>IFS KPI</b><small>Quản lý chỉ tiêu<br>theo năm</small></div></div><div class="nav-label">QUẢN LÝ KPI</div><nav class="nav">'+nav('Tổng quan','dashboard','grid')+nav('Danh mục KPI','list','list')+nav('Yêu cầu bổ sung'+(requests?' ('+requests+')':''),'requests','message')+(admin?nav('Quản trị hệ thống','admin','settings')+nav('Nhật ký hoạt động','audit','history'):'')+'</nav><div class="nav-label">ĐƠN VỊ · '+year+'</div><div class="unit-nav">'+s.units.map(u=>'<button class="'+(unitFilter===u.id?'active':'')+'" data-action="unit" data-unit="'+u.id+'">'+icon(u.icon)+'<span>'+esc(u.short)+'</span><span class="counter">'+items.filter(k=>k.unitId===u.id).length+'</span></button>').join('')+'</div><div class="side-footer">IFS · Hệ thống theo dõi chỉ tiêu<br><br>Phiên bản 0.6.0 · Máy chủ</div></aside><main class="main"><header class="topbar">'+btn('','mobile','menu','','mobile-toggle')+'<div class="crumb">IFS KPI '+icon('chevron')+' '+({dashboard:'Tổng quan',list:'Danh mục KPI',requests:'Yêu cầu bổ sung',admin:'Quản trị',audit:'Nhật ký'}[page]||'Tổng quan')+'</div><div class="top-actions"><select aria-label="Năm KPI" id="year">'+options(Object.keys(s.years).sort().reverse().map(y=>[y,'Năm '+y+(s.years[y].locked?' · Khóa':'')]),year)+'</select><div class="avatar">'+esc(abbreviation(actor))+'</div><div class="account-info"><b>'+esc(actor.name)+'</b><small>'+esc(({owner:'Owner · Quản trị',dev:'Dev · Quản trị',institute:'Lãnh đạo Viện',unit:'Đơn vị'})[actor.role])+'</small></div>'+(actor.authKind==='local'?btn('Đăng xuất','logout','','','text'):btn('Đổi tài khoản','switch-local','','','text')+'<a class="btn text" href="/signout-with-chatgpt?return_to=/" target="_top">Đăng xuất</a>')+'</div></header><div class="content"><div class="demo-banner">'+icon(s.drive.connected?'check':'alert')+'<span><b>'+ (s.drive.connected?'Drive đã cấp quyền.':'Drive chưa kết nối.')+'</b> '+(s.drive.connected?'Kết quả và minh chứng được lưu trên máy chủ (quyền theo tài khoản).':'Có thể cập nhật kết quả; nộp tệp sẽ được bật sau khi Owner cấp quyền Google Drive.')+'</span></div><div class="sync-strip"><span id="sync-label"></span>'+btn('Làm mới dữ liệu','sync','history','','text')+'</div>'+ (page==='dashboard'?dashboard(items,st):page==='list'?listPage(items):page==='requests'?requestPage(items):page==='admin'&&admin?adminPage():page==='audit'&&admin?auditPage():dashboard(items,st))+'</div></main></div>';
  syncDisplay();if(selected)renderDrawer();else if(modal)renderModal();else overlay.innerHTML='';
 }
 function heading(title,sub,actions=''){return '<div class="hero"><div><h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p></div><div class="hero-actions">'+actions+'</div></div>';}
@@ -110,15 +110,21 @@ function previewTargets(yr,targets,reason){
  targetPreview={year:yr,targets,reason,expectedRevision:s.rev,actorId:actor.id};
  $('#target-preview').innerHTML='<h3>Xem trước năm '+yr+' · '+changes.length+' tiêu chí thay đổi</h3><p class="inline-note">Lý do: '+esc(reason)+'</p><div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>KPI</th><th>Tiêu chí</th><th>Cũ</th><th>Mới</th></tr></thead><tbody>'+changes.map(({m,t})=>'<tr><td>'+esc(m.code)+'</td><td>'+esc(m.label)+'</td><td>'+esc(num(m.target))+'</td><td>'+esc(num(t.target))+'</td></tr>').join('')+'</tbody></table></div>'+btn('Xác nhận nhập năm '+yr,'target-apply','check','','primary');
 }
-function backupPanel(){return '<section class="card"><div class="card-head"><div><h2>Sao lưu và khôi phục</h2><p>Riêng Owner · bản sao dữ liệu mã hóa trên Drive TUAF</p></div></div><div class="card-body"><p class="inline-note">Sao lưu danh mục, kết quả, lịch sử, nhận xét, tài khoản và liên kết minh chứng. File minh chứng gốc không bị sao chép hoặc xóa. Bản sao chỉ khôi phục vào cơ sở dữ liệu trống với cùng khóa bảo mật.</p><div class="hero-actions">'+btn('Tạo bản sao lưu','backup-create','plus','','primary')+btn('Danh sách bản sao','backup-list','history')+'</div><div id="backup-result" role="status"></div><div id="backup-list"></div><hr><h3>Sao lưu file minh chứng độc lập</h3><p class="inline-note">Tải manifest và từng file đã kiểm tra SHA-256. Lưu tất cả các trang vào thiết bị riêng của Viện. Chưa sao chép tự động; không coi là bản sao đầy đủ cho đến khi đối chiếu.</p>'+btn('Danh sách file để sao lưu','evidence-manifest','list')+'<div id="evidence-manifest" role="status"></div></div></section>';}
+async function checkWeeklyBackup(){
+ if(actor?.role!=='owner'||!s.drive.connected)return;
+ const id=actor.id;
+ try{const result=await api('backup/weekly',{});if(actor?.id===id&&result.verified)toast('Đã tạo và kiểm tra bản sao dữ liệu tuần này.');}
+ catch{if(actor?.id===id)toast('Sao lưu tuần chưa thành công. Kiểm tra Drive trong Quản trị.');}
+}
+function backupPanel(){return '<section class="card"><div class="card-head"><div><h2>Sao lưu và khôi phục</h2><p>Riêng Owner · bản sao dữ liệu mã hóa trên Drive</p></div></div><div class="card-body"><p class="inline-note">Khi Owner mở trang và bản sao gần nhất đã quá 7 ngày, hệ thống tự tạo bản sao. Sao lưu danh mục, kết quả, lịch sử, nhận xét, tài khoản và liên kết minh chứng. File minh chứng gốc không bị sao chép hoặc xóa. Bản sao chỉ khôi phục vào cơ sở dữ liệu trống với cùng khóa bảo mật.</p><div class="hero-actions">'+btn('Tạo bản sao lưu','backup-create','plus','','primary')+btn('Danh sách bản sao','backup-list','history')+'</div><div id="backup-result" role="status"></div><div id="backup-list"></div><hr><h3>Sao lưu file minh chứng độc lập</h3><p class="inline-note">Chọn ổ lưu trữ riêng đã mã hóa của Viện. Các file lưu ở dạng gốc. Có thể tải từng trang hoặc lưu cả bộ trên trình duyệt hỗ trợ chọn thư mục. Tải riêng bản dữ liệu .ifsbak.</p>'+btn('Danh sách file để sao lưu','evidence-manifest','list')+(window.showDirectoryPicker?btn('Lưu toàn bộ vào thư mục riêng','bulk-copy','download'):'')+'<p id="copy-status" role="status" class="inline-note"></p>'+'<div id="evidence-manifest" role="status"></div></div></section>';}
 function backupSummary(d){const v=d.summary;return '<div class="alert" style="margin-top:14px"><b>Đã xác minh bản sao mã hóa</b><br>'+esc(d.name)+'<br>Phiên dữ liệu '+esc(v.revision)+' · '+esc(time(v.createdAt))+'<br>'+v.official2027+' KPI nguồn 2027 · '+v.active2027+' KPI hoạt động 2027 · '+v.reports+' lần cập nhật · '+v.evidence+' tệp liên kết · '+v.audit+' mục nhật ký.<br>'+ (v.restoreReady?'Đủ giới hạn số câu lệnh khôi phục hiện tại.':'CẢNH BÁO: vượt giới hạn khôi phục tự động; cần phương án quản trị hạ tầng.')+'</div>';}
 async function refreshBackups(){const d=await api('backup/list');const el=$('#backup-list');if(!el)return;const due=!d.files.length||!Number.isFinite(Date.parse(d.files[0]?.createdAt))||Date.now()-Date.parse(d.files[0].createdAt)>7*86400000;el.innerHTML='<p class="inline-note">'+(due?'Cần kiểm tra/tạo bản sao tuần này.':'Có bản sao trong 7 ngày gần đây; hãy kiểm tra và tải bản độc lập.')+'</p>'+(d.files.length?d.files.map(f=>'<div class="admin-row"><div class="unit-text" style="overflow-wrap:anywhere"><b>'+esc(f.name)+'</b><br><small>'+num(f.size/1024)+' KB</small></div><div>'+btn('Kiểm tra bản sao','backup-verify','check','data-id="'+esc(f.id)+'"')+btn('Tải bản mã hóa','backup-download','download','data-id="'+esc(f.id)+'"')+'</div></div>').join(''):'<p class="inline-note">Chưa có bản sao.</p>')+(d.nextPage?'<p class="inline-note">Chỉ hiển thị 50 bản mới nhất.</p>':'');}
 function drivePanel(){
  const d=s.drive;return '<section class="card"><div class="card-head"><div><h2>Kho minh chứng Google Drive</h2><p>'+esc(d.expectedEmail)+'</p></div><span class="pill '+(d.connected?'done':'work')+'">'+(d.connected?'Đã kết nối':'Chưa kết nối')+'</span></div><div class="card-body">'+
- (d.connected?'<p class="inline-note">Thư mục IFS - KPI đã được tạo trên Drive TUAF. Minh chứng chỉ mở thông qua phân quyền của hệ thống.</p>'+btn('Kiểm tra Drive và dung lượng','drive-health','check')+(d.rootId?'<p><a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/drive/folders/'+esc(d.rootId)+'">Mở thư mục minh chứng</a></p>':'')+btn('Cấp lại quyền','drive-start','lock'):
+ (d.connected?'<p class="inline-note">Thư mục IFS - KPI đã được tạo trên Drive. Minh chứng chỉ mở thông qua phân quyền của hệ thống.</p>'+btn('Kiểm tra Drive và dung lượng','drive-health','check')+(d.rootId?'<p><a target="_blank" rel="noopener noreferrer" href="https://drive.google.com/drive/folders/'+esc(d.rootId)+'">Mở thư mục minh chứng</a></p>':'')+btn('Cấp lại quyền','drive-start','lock'):
  '<p class="inline-note">Chỉ Owner cấp quyền Google. Tạo OAuth client dạng Web application trong Google Cloud Console; bật Google Drive API và cấu hình URI chuyển hướng chính xác:</p><p class="small" style="overflow-wrap:anywhere"><b>'+esc(d.callbackUrl||location.origin+'/api/drive/callback')+'</b></p>'+
- (d.configured?'<p class="inline-note">OAuth client đã lưu an toàn, bấm cấp quyền bằng tài khoản TUAF.</p>': '<form id="drive-form"><div class="form-field"><label class="label">OAuth Client ID</label><input name="clientId" autocomplete="off" required placeholder="…apps.googleusercontent.com"></div><div class="form-field"><label class="label">OAuth Client Secret</label><input name="clientSecret" type="password" autocomplete="new-password" required></div><button class="btn primary" type="submit">Lưu cấu hình bảo mật</button></form>')+
- (d.configured?btn('Cấp quyền Drive TUAF','drive-start','lock','','primary'):'')+
+ (d.configured?'<p class="inline-note">OAuth client đã lưu an toàn, bấm cấp quyền bằng tài khoản Google.</p>': '<form id="drive-form"><div class="form-field"><label class="label">OAuth Client ID</label><input name="clientId" autocomplete="off" required placeholder="…apps.googleusercontent.com"></div><div class="form-field"><label class="label">OAuth Client Secret</label><input name="clientSecret" type="password" autocomplete="new-password" required></div><button class="btn primary" type="submit">Lưu cấu hình bảo mật</button></form>')+
+ (d.configured?btn('Cấp quyền Drive','drive-start','lock','','primary'):'')+
  '<p class="inline-note"><a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console</a> · Không gửi Client Secret qua chat.</p>')+'<div id="drive-health"></div></div></section>';
 }
 function auditPage(){return heading('Nhật ký hoạt động','Nhật ký thay đổi trên máy chủ; tối đa 1.000 mục mới nhất')+'<section class="card">'+(s.audit.length?'<div class="table-wrap"><table><thead><tr><th>Thời gian</th><th>Tài khoản</th><th>Thao tác</th><th>Chi tiết</th></tr></thead><tbody>'+[...s.audit].reverse().map(a=>'<tr><td>'+time(a.createdAt)+'</td><td>'+esc(a.actor)+'</td><td>'+esc(a.action)+'</td><td>'+esc(a.detail)+'</td></tr>').join('')+'</tbody></table></div>':empty('Chưa có thao tác','Các lần cập nhật và thay đổi sẽ được ghi lại.'))+'</section>';}
@@ -174,6 +180,40 @@ async function showEvidenceManifest(after=''){
  d.files.map(f=>'<div class="admin-row"><div class="unit-text" style="overflow-wrap:anywhere"><b>'+esc(f.name)+'</b><br><small>'+esc(f.year+' · '+f.code)+' · '+num(f.size/1024)+' KiB</small></div>'+btn('Tải bản đối chiếu','evidence-archive-download','download','data-id="'+esc(f.id)+'"')+'</div>').join('')+
  (d.next?btn('Trang tiếp','evidence-manifest-next','chevron'):'<p class="inline-note">Trang cuối. Lưu các file cùng manifest, chạy công cụ xác minh ngoại tuyến trước khi coi là sao lưu hoàn tất.</p>');
 }
+async function copyEvidence(){
+ if(actor?.role!=='owner')throw Error('Chỉ Owner được sao lưu.');
+ const owner=actor.id;
+ const root=await window.showDirectoryPicker({mode:'readwrite'});
+ const folder=await root.getDirectoryHandle('IFS-'+crypto.randomUUID(),{create:true});
+ const status=$('#copy-status');
+ const write=async(name,data)=>{
+  const h=await folder.getFileHandle(name,{create:true}),out=await h.createWritable();
+  await out.write(data);await out.close();return h.getFile();
+ };
+ const pages=[],seen=new Set();let next=null,total=null,bytes=0;
+ do{
+  if(actor?.id!==owner)throw Error('Phiên đã thay đổi.');
+  const d=await api('backup/evidence'+(next?'?after='+encodeURIComponent(next):''));
+  total??=d.total;
+  if(total!==d.total)throw Error('Danh sách đã đổi, hãy tạo bản sao mới.');
+  for(const f of d.files){
+   if(actor?.id!==owner||seen.has(f.id))throw Error('Phiên hoặc danh sách đã thay đổi.');
+   status.textContent='Đang sao lưu '+(seen.size+1)+' / '+total;
+   const r=await fetch('/api/evidence/'+encodeURIComponent(f.id),{cache:'no-store',headers:{'X-IFS-Actor':owner}});
+   if(!r.ok)throw Error('Không thể lấy file '+f.name);
+   const stored=await write(f.filename,await r.blob());
+   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',await stored.arrayBuffer()));
+   if(stored.size!==f.size||btoa(String.fromCharCode(...hash)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')!==f.sha256)throw Error('Sai nội dung file đã lưu.');
+   seen.add(f.id);bytes+=stored.size;
+  }
+  const name='IFS-evidence-'+(next||'first')+'.json';
+  await write(name,JSON.stringify(d,null,2));pages.push(name);next=d.next;
+ }while(next);
+ const final=await api('backup/evidence');
+ if(final.total!==total||seen.size!==total||final.bytes!==bytes)throw Error('Danh sách đã thay đổi, hãy sao lưu lại.');
+ await write('complete.json',JSON.stringify({total,bytes,pages},null,2));
+ status.textContent='Đã ghi và đọc lại '+total+' file, đối chiếu SHA-256 thành công.';
+}
 async function downloadFile(id,archive=false){
  const r=await fetch('/api/evidence/'+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store',headers:{'X-IFS-Actor':actor.id}});
  if(!r.ok){let msg='Không tải được tệp';try{msg=(await r.json()).error||msg;}catch{}throw Error(msg);}
@@ -192,6 +232,7 @@ document.addEventListener('click',async e=>{
  case 'activate': b.disabled=true;await api('activate',{});await start();break;
  case 'reload': await start();break;
  case 'sync':await syncState(true);break;
+ case 'bulk-copy':{b.disabled=true;try{await copyEvidence();}catch(e){const out=$('#copy-status');if(out)out.textContent='Chưa hoàn tất bản sao. '+e.message;}finally{b.disabled=false;}break;}
  case 'evidence-manifest':await showEvidenceManifest();break;
  case 'evidence-manifest-next':if(evidencePage?.next)await showEvidenceManifest(evidencePage.next);break;
  case 'manifest-download':if(actor?.role==='owner'&&evidencePage){const d=evidencePage;download(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}),'IFS-evidence-'+(d.after||'first')+'.json');}break;
@@ -257,12 +298,12 @@ document.addEventListener('submit',async e=>{
    const values=k.metrics.map((m,i)=>d.get('m'+i)===''?null:Number(d.get('m'+i)));
    M.validateValues(k,values);const files=[...f.querySelector('[name=files]').files];
    if(files.length>10||files.some(f=>f.size>20*1024*1024||f.size===0))throw Error('Tối đa 10 tệp, mỗi tệp từ 1 byte đến 20 MB.');
-   if(files.length&&!s.drive.connected)throw Error('Owner cần kết nối Drive TUAF trước khi nộp tệp.');
+   if(files.length&&!s.drive.connected)throw Error('Owner cần kết nối Drive trước khi nộp tệp.');
    if(!values.some(M.isKnown)&&!String(d.get('notes')).trim()&&!files.length)throw Error('Nhập kết quả hoặc minh chứng');
    const sig=JSON.stringify(files.map(f=>[f.name,f.size,f.lastModified]));let pending=pendingReports.get(f);
    if(!pending||pending.sig!==sig){pending={id:M.uid(),sig,ids:files.map(()=>M.uid())};pendingReports.set(f,pending);}
    for(let i=0;i<files.length;i++){
-    $('#upload-progress').textContent='Đang gửi minh chứng '+(i+1)+'/'+files.length+' đến Drive TUAF…';
+    $('#upload-progress').textContent='Đang gửi minh chứng '+(i+1)+'/'+files.length+' đến Drive…';
     const form=new FormData();form.append('id',pending.ids[i]);form.append('reportId',pending.id);form.append('kpiId',k.id);form.append('file',files[i]);await api('upload',form);
    }
    $('#upload-progress').textContent='Đang lưu báo cáo trên máy chủ…';

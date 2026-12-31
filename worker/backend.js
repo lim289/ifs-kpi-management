@@ -274,7 +274,7 @@ async function saveDriveConfig(env,a,d){
  await commit(env,meta.rev,[sql(env,'INSERT INTO drive_config(id,client_id,client_secret_enc) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET client_id=excluded.client_id,client_secret_enc=excluded.client_secret_enc',ci,secret),auditStmt(env,a,'Cấu hình OAuth Drive','OAuth client đã được mã hóa')]);
 }
 async function oauthStart(env,a){
- ownerOnly(a);assert(validEmail(expectedDrive(env)),503,'Chưa cấu hình email Drive TUAF');const c=await config(env);assert(c,409,'Cần cấu hình OAuth Client ID và Client Secret trước.');
+ ownerOnly(a);assert(validEmail(expectedDrive(env)),503,'Chưa cấu hình email Drive');const c=await config(env);assert(c,409,'Cần cấu hình OAuth Client ID và Client Secret trước.');
  const state=random(),verifier=random(),stateHash=await sha(state),challenge=await sha(verifier);
  await env.DB.batch([sql(env,'DELETE FROM oauth_states WHERE expires_at<?',Date.now()),sql(env,'INSERT INTO oauth_states(state_hash,principal,verifier_enc,expires_at) VALUES(?,?,?,?)',stateHash,a.principal,await encrypt(env,verifier),Date.now()+600000)]);
  const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');for(const [k,v]of Object.entries({client_id:c.client_id,redirect_uri:siteOrigin(env)+'/api/drive/callback',response_type:'code',scope:'openid email https://www.googleapis.com/auth/drive.file',access_type:'offline',prompt:'consent',login_hint:expectedDrive(env),state,code_challenge:challenge,code_challenge_method:'S256'}))u.searchParams.set(k,v);
@@ -286,7 +286,7 @@ async function tokenRequest(body){
  assert(r.ok&&typeof d.access_token==='string',502,'Google từ chối token hoặc quyền đã hết hạn. Owner cần cấp quyền lại.');return d;
 }
 async function accessToken(env,c){
- assert(validEmail(expectedDrive(env))&&c?.google_email===expectedDrive(env)&&c.refresh_enc,503,'Drive TUAF chưa được kết nối. Chưa thể nộp tệp minh chứng.');
+ assert(validEmail(expectedDrive(env))&&c?.google_email===expectedDrive(env)&&c.refresh_enc,503,'Drive chưa được kết nối. Chưa thể nộp tệp minh chứng.');
  const t=await tokenRequest({client_id:c.client_id,client_secret:await decrypt(env,c.client_secret_enc),refresh_token:await decrypt(env,c.refresh_enc),grant_type:'refresh_token'});return t.access_token;
 }
 async function driveFetch(token,path,init={},allow404=false){
@@ -323,7 +323,7 @@ async function oauthCallback(req,env,who){
  assert((t.scope||'').split(' ').includes('https://www.googleapis.com/auth/drive.file'),403,'Google chưa cấp quyền tạo tệp Drive.');
  assert(t.refresh_token||c.refresh_enc,400,'Google chưa cấp refresh token. Vui lòng cấp lại quyền offline.');
  const root=await ensureFolder(env,t.access_token,'root','IFS - KPI');
- const meta=await getMeta(env);await commit(env,meta.rev,[sql(env,'UPDATE drive_config SET refresh_enc=?,google_email=?,root_id=?,connected_at=? WHERE id=1',t.refresh_token?await encrypt(env,t.refresh_token):c.refresh_enc,expectedDrive(env),root,iso()),auditStmt(env,a,'Kết nối Drive TUAF','Đã xác minh email và tạo thư mục gốc IFS - KPI')]);
+ const meta=await getMeta(env);await commit(env,meta.rev,[sql(env,'UPDATE drive_config SET refresh_enc=?,google_email=?,root_id=?,connected_at=? WHERE id=1',t.refresh_token?await encrypt(env,t.refresh_token):c.refresh_enc,expectedDrive(env),root,iso()),auditStmt(env,a,'Kết nối Drive','Đã xác minh email và tạo thư mục gốc IFS - KPI')]);
  return new Response(null,{status:303,headers:{...safeHeaders,Location:'/?drive=connected'}});
 }
 async function driveHealth(env,a){
@@ -419,8 +419,21 @@ const BACKUP_TABLES={
 const BACKUP_FORMAT='IFS-KPI-ENCRYPTED-1', BACKUP_MAX=4*1024*1024, BACKUP_FILE_MAX=6*1024*1024;
 const BACKUP_CONFIRM='KHOI PHUC CO SO DU LIEU TRONG';
 function backupOwner(a){assert(a?.role==='owner'&&a.auth_kind==='site',403,'Chỉ Owner được sao lưu hoặc kiểm tra bản sao.');}
+// A single JSON parameter per chunk avoids the 90-parameter restore bottleneck.
+function* restoreChunks(t){
+ for(const [table,cols] of Object.entries(BACKUP_TABLES)){
+  let batch=[],bytes=2;
+  for(const row of t[table]){
+   const line=JSON.stringify(cols.map(c=>row[c])),size=enc.encode(line).length+1;
+   assert(size<=1024*1024,413,'Một bản ghi quá lớn để khôi phục.');
+   if(batch.length&&bytes+size>512*1024){yield {table,cols,data:'['+batch.join(',')+']'};batch=[];bytes=2;}
+   batch.push(line);bytes+=size;
+  }
+  if(batch.length)yield {table,cols,data:'['+batch.join(',')+']'};
+ }
+}
 function snapSummary(s){
- const t=s.tables,restoreStatements=1+Object.entries(BACKUP_TABLES).reduce((n,[table,cols])=>n+Math.ceil(t[table].length/Math.floor(90/cols.length)),0);return {restoreStatements,restoreReady:restoreStatements<=45,createdAt:s.createdAt,revision:s.revision,kpis:t.kpis.length,official2027:t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length,active2027:t.kpis.filter(k=>k.year===2027&&k.active===1).length,accounts:t.accounts.length,reports:t.reports.length,evidence:t.evidence.filter(e=>e.state==='committed').length,reviews:t.reviews.length,audit:t.audit.length,years:t.years.length};
+ const t=s.tables,restoreStatements=1+Array.from(restoreChunks(t),()=>1).length;return {restoreStatements,restoreReady:restoreStatements<=45,createdAt:s.createdAt,revision:s.revision,kpis:t.kpis.length,official2027:t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length,active2027:t.kpis.filter(k=>k.year===2027&&k.active===1).length,accounts:t.accounts.length,reports:t.reports.length,evidence:t.evidence.filter(e=>e.state==='committed').length,reviews:t.reviews.length,audit:t.audit.length,years:t.years.length};
 }
 function checkSnapshot(s,catalog,env,who){
  assert(s?.format===1&&typeof s.createdAt==='string'&&Number.isSafeInteger(s.revision)&&s.revision>0&&s.tables&&Object.keys(s.tables).length===Object.keys(BACKUP_TABLES).length,400,'Bản sao không đúng định dạng.');
@@ -487,6 +500,16 @@ async function createBackup(env,catalog,a){
  await env.DB.batch([sql(env,'UPDATE app_meta SET rev=rev+1 WHERE id=1'),auditStmt(env,a,'Tạo bản sao lưu mã hóa',{name,revision:summary.revision,verified:true})]);
  return {id,name,size:blob.size,verified:true,summary};
 }
+// Owner visit only. An atomic reservation prevents duplicate uploads from multiple tabs.
+async function weeklyBackup(env,catalog,a){
+ backupOwner(a);
+ const now=Date.now(),week=new Date(now-7*86400000).toISOString(),retry=new Date(now-3600000).toISOString();
+ const claim=await sql(env,"INSERT INTO audit(id,actor_id,actor_label,action,detail,created_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM audit WHERE (action=? AND created_at>=?) OR (action=? AND created_at>=?))",
+  uuid(),a.id,actorLabel(a),'Kiểm tra sao lưu tuần','Owner mở hệ thống',iso(),'Tạo bản sao lưu mã hóa',week,'Kiểm tra sao lưu tuần',retry).run();
+ if(!claim.meta.changes)return {skipped:true};
+ try{return await createBackup(env,catalog,a);}
+ catch(e){await auditStmt(env,a,'Sao lưu tuần thất bại','Kiểm tra kết nối Drive và giới hạn bản sao.').run();throw e;}
+}
 async function listBackups(env,a){
  const ctx=await backupContext(env,a),q="'"+ctx.folder.replace(/'/g,"\\'")+"' in parents and trashed = false and appProperties has { key='ifsBackup' and value='"+BACKUP_FORMAT+"' }";
  const params=new URLSearchParams({q,fields:'files(id,name,size,createdTime),nextPageToken',pageSize:'50',orderBy:'createdTime desc'});
@@ -503,11 +526,9 @@ async function restoreEmpty(req,env,catalog,who){
  const entries=Object.entries(BACKUP_TABLES), counts=await env.DB.batch(entries.map(([table])=>sql(env,'SELECT count(*) AS n FROM '+table)));
  assert(counts.every(x=>x.results[0]?.n===0),409,'Cơ sở dữ liệu không trống. Không khôi phục ghi đè.');
  const st=[sql(env,'INSERT INTO app_meta(id,rev,initialized) VALUES(1,?,1) ON CONFLICT(id) DO UPDATE SET rev=CASE WHEN app_meta.initialized=0 AND app_meta.rev=0 THEN excluded.rev ELSE NULL END,initialized=1',snapshot.revision+1)];
- for(const [table,cols] of entries){
-  const data=snapshot.tables[table],chunk=Math.floor(90/cols.length);
-  for(let i=0;i<data.length;i+=chunk){
-   const batch=data.slice(i,i+chunk);st.push(sql(env,'INSERT INTO '+table+'('+cols.join(',')+') VALUES '+batch.map(()=> '('+cols.map(()=>'?').join(',')+')').join(','),...batch.flatMap(row=>cols.map(c=>row[c]))));
-  }
+ for(const {table,cols,data} of restoreChunks(snapshot.tables)){
+  const values=cols.map((_,i)=>"json_extract(value,'$["+i+"]')").join(',');
+  st.push(sql(env,'INSERT INTO '+table+'('+cols.join(',')+') SELECT '+values+' FROM json_each(?) ORDER BY CAST(key AS INTEGER)',data));
  }
  assert(st.length<=45,413,'Bản sao quá lớn để khôi phục nguyên tử trên hạ tầng hiện tại. Liên hệ quản trị kỹ thuật.');
  const owner=snapshot.tables.accounts.find(a=>a.role==='owner');
@@ -541,6 +562,7 @@ async function api(req,env,catalog){
  const tabActor=req.headers.get('X-IFS-Actor');if(tabActor!==null)assert(tabActor===a.id,409,'Phiên đăng nhập đã đổi ở tab khác. Tải lại trang.');
  if(path==='/api/state'&&req.method==='GET')return json(await state(env,a));
  if(path==='/api/revision'&&req.method==='GET')return json({revision:(await getMeta(env)).rev,actorId:a.id});
+ if(path==='/api/backup/weekly'&&req.method==='POST')return json(await weeklyBackup(env,catalog,a));
  if(path==='/api/backup/create'&&req.method==='POST')return json(await createBackup(env,catalog,a));
  if(path==='/api/backup/list'&&req.method==='GET')return json(await listBackups(env,a));
  if(path==='/api/backup/evidence'&&req.method==='GET')return json(await evidenceManifest(env,a,u.searchParams.get('after')));

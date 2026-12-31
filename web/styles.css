@@ -3,3 +3,13 @@
 .account-info{display:flex;flex-direction:column;gap:3px;font-size:13px;max-width:220px;overflow:hidden}.account-info b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.account-info small{color:var(--muted);font-size:12px}.login-panel h2{font-size:19px}.upload:has(input:disabled){opacity:.6;cursor:not-allowed}.upload:has(input:disabled) input{cursor:not-allowed}.top-actions a{font-size:13px}@media(max-width:760px){.account-info{display:none}.top-actions a{font-size:12px;padding:8px}}
 
 .sync-strip{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-4px 0 12px;color:var(--muted,#64748b);font-size:13px}.sync-strip .btn{font-size:13px}.sync-strip span{overflow-wrap:anywhere}
+
+@media(max-width:760px){
+ .admin-grid,.admin-grid .card,.admin-grid .card-body,.admin-row,.unit-text{min-width:0;max-width:100%}
+ .admin-row,.admin-grid .card-head,.hero-actions,.file-row{flex-wrap:wrap;gap:10px}
+ .admin-row>div,.file-row span,.inline-note{overflow-wrap:anywhere;min-width:0}
+ .admin-grid .btn,.drawer .btn,.modal .btn{white-space:normal;height:auto;min-height:44px}
+ .admin-grid input,.modal input,.drawer input,textarea,select{max-width:100%;font-size:16px}
+ .admin-grid .table-wrap{overflow-x:auto}
+ .drawer,.modal{max-height:100dvh;overflow-y:auto}
+}

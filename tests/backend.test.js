@@ -150,9 +150,15 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
   const qa=await mut(owner,'create-account',{username:qaUser,name:'Backup test',role:'unit',unitId:'CL',password:qaPassword});assert.equal(qa.status,200);
   assert.equal((await call('/api/backup/create',dev,{})).status,403);
   assert.equal((await call('/api/backup/list',cl)).status,403);
+  assert.equal((await call('/api/backup/weekly',dev,{})).status,403);
+  const weekly=await Promise.all([call('/api/backup/weekly',owner,{}),call('/api/backup/weekly',owner,{})]);
+  assert.equal(weekly.filter(r=>r.data.verified).length,1);assert.equal(weekly.filter(r=>r.data.skipped).length,1);
+  assert.equal((await call('/api/backup/weekly',owner,{})).data.skipped,true);
+  const insertAudit=env.DB.raw.prepare("INSERT INTO audit VALUES(?,?,?,?,?,?)");
+  for(let i=0;i<4200;i++)insertAudit.run(crypto.randomUUID(),'qa','QA','Large fixture','X'.repeat(155),'2026-01-01T00:00:00Z');
   const created=await call('/api/backup/create',owner,{});assert.equal(created.status,200,JSON.stringify(created.data));assert.equal(created.data.verified,true);assert.equal(created.data.summary.restoreReady,true);assert.equal(created.data.summary.official2027,77);
   const backupId=created.data.id,backup=remote.get(backupId);assert(backup?.bytes);
-  assert.equal((await call('/api/backup/list',owner)).data.files[0].id,backupId);
+  assert((await call('/api/backup/list',owner)).data.files.some(f=>f.id===backupId));
   assert.equal((await call('/api/backup/verify',owner,{id:backupId})).data.verified,true);
   assert.equal((await call('/api/backup/verify',dev,{id:backupId})).status,403);
   const downloaded=await worker.fetch(request('/api/backup/download/'+backupId,owner),env);assert.equal(downloaded.status,200);const encrypted=await downloaded.text();
@@ -171,6 +177,8 @@ test('mock Google OAuth: wrong account denied, encrypted refresh, resumable uplo
     assert.deepEqual(recovery.DB.raw.prepare('SELECT * FROM '+table+' ORDER BY rowid').all(),env.DB.raw.prepare('SELECT * FROM '+table+' ORDER BY rowid').all(),table);
   }
   assert.equal(recovery.DB.raw.prepare('SELECT count(*) AS n FROM local_sessions').get().n,0);
+  assert.equal(recovery.DB.raw.prepare("SELECT count(*) AS n FROM audit WHERE action='Large fixture'").get().n,4200);
+  assert(created.data.summary.restoreStatements<45);
   const recoveryLogin=await worker.fetch(request('/api/login',null,{username:qaUser,password:qaPassword}),recovery);assert.equal(recoveryLogin.status,200);
   const recoveryCookie=recoveryLogin.headers.get('Set-Cookie').split(';')[0];
   const recoveredState=await worker.fetch(request('/api/state',null,undefined,{headers:{Cookie:recoveryCookie}}),recovery);assert.equal(recoveredState.status,200);
