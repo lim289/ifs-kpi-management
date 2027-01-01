@@ -4,7 +4,58 @@
 
 Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn vị trong 10 giây trên điện thoại. Người cập nhật cần thấy ngay KPI còn thiếu gì và mở được biểu mẫu từ chính dòng đó.
 
-## Cách theo dõi
+[Lịch sử phát triển](#lich-su) · [Kế hoạch v0.20.0 đến v1.0.0](#ke-hoach) · [Bản kế hoạch ban đầu](#ban-cu)
+
+<a id="lich-su"></a>
+
+## Lịch sử phát triển từ v0.1.0 đến v0.19.0
+
+Các mốc dưới đây mô tả chức năng tại thời điểm từng bản. Quy định đăng nhập và phân quyền đã thay đổi qua các phiên bản. Xem [nhật ký phát hành](../CHANGELOG.md) và [kế hoạch bảo trì, kiểm thử](maintenance-roadmap.md) để tra cứu chi tiết.
+
+### Xây dựng hệ thống và đưa dữ liệu lên máy chủ
+
+| Phiên bản | Nội dung đã thực hiện |
+|---|---|
+| v0.1.0 | Nhập 77 KPI của 6 đơn vị từ Excel. Dựng bản thử tổng quan, cập nhật nhiều lần, minh chứng, nhận xét, nhật ký và xuất CSV. |
+| v0.2.0 | Chuyển từ bản thử trên trình duyệt sang Worker và D1. Máy chủ kiểm tra quyền, khóa năm và bảo vệ lịch sử. Tích hợp Google Drive. |
+| v0.3.0 | Thêm đăng nhập bằng tên và mật khẩu, giới hạn lần thử sai, thu hồi phiên. Phân phạm vi nộp kết quả và minh chứng theo đơn vị. |
+| v0.4.0 | Cho các đơn vị xem tiến độ, lịch sử và trao đổi toàn Viện. Chỉ cập nhật và tải tệp trong phạm vi được cấp. |
+| v0.5.0 | Cải thiện cấp và đặt lại mật khẩu, bảo vệ thông tin đăng nhập và đối chiếu minh chứng thử. |
+| v0.5.1 | Thêm hộp xác nhận trong ứng dụng khi lưu trữ hoặc khôi phục KPI. |
+| [v0.6.0](https://github.com/lim289/ifs-kpi-management/commit/a0c29109115c97293af6d31b9f24c29e74dedd2e) | Hỗ trợ tên đăng nhập có @ và dấu chấm, đồng bộ sau 30 giây, sao lưu mã hóa lên Drive và khôi phục vào cơ sở dữ liệu trống. |
+
+### Bảo vệ dữ liệu, mở cổng truy cập và thử trên điện thoại
+
+| Phiên bản | Nội dung đã thực hiện |
+|---|---|
+| [v0.7.0](https://github.com/lim289/ifs-kpi-management/commit/650efed3638fd0e98568aa3b8c76ca05bf1697a5) | Bảo vệ danh mục gốc 2027, kiểm tra phiên và chặn ghi đè khi báo cáo đã thay đổi. |
+| [v0.8.0](https://github.com/lim289/ifs-kpi-management/commit/d01f933f0e3e9ac2459a073120ad1ecaa257eb9d) | Kiểm tra tính toàn vẹn minh chứng, xuất danh sách tệp để đối chiếu bản sao ngoại tuyến. |
+| [v0.9.0](https://github.com/lim289/ifs-kpi-management/commit/8771975efb4b6c63ee709ec9ef4865f57dc92814) | Sao chép năm, nhập mục tiêu năm mới bằng CSV, xem trước và kiểm tra dữ liệu trước khi lưu. |
+| [v0.10.0](https://github.com/lim289/ifs-kpi-management/commit/d3f642e2f13ff0b248c0c9a1290d17b97378491c) | Kiểm tra lịch sao lưu tuần khi quản trị truy cập, phục hồi theo lô, xuất thư mục và xác minh tệp ngoại tuyến. Điều chỉnh thanh bên trên màn hình hẹp. |
+| [v0.11.0](https://github.com/lim289/ifs-kpi-management/commit/d42736d24104643449eeccc74880a82df1a951df) | Bổ sung giao diện di động, kiểm thử phiên đồng thời và diễn tập khôi phục dữ liệu trên môi trường riêng. |
+| [v0.12.0](https://github.com/lim289/ifs-kpi-management/commit/24fac1310a4fa57f58155bd59f4127f6a08176db) | Mở màn hình đăng nhập cho khách, bảo vệ API và hỗ trợ cài ứng dụng web. Sau đó [triển khai cổng Cloudflare](https://github.com/lim289/ifs-kpi-management/commit/4bc533c61aa7dbe46a4c82a3220feb5269ea493b). |
+| [v0.13.0](https://github.com/lim289/ifs-kpi-management/commit/92d307e5b5d0d33a6b0d0afdf074710300931565) | Thử nộp và đọc lại tệp qua Cloudflare và Drive. Kiểm tra bố cục ở chiều rộng 320, 390 và 430 px. |
+| [v0.14.0](https://github.com/lim289/ifs-kpi-management/commit/decd534b23d74aa38aa4a4f0464fcbf5fea0de9f) | Thử 12 phiên đồng thời, xử lý gửi lại khi gián đoạn và kiểm tra tệp phục hồi. |
+| v0.14.1 | Giới hạn tài khoản xem thử trên điện thoại ở quyền đọc, chặn ghi và truy cập tệp minh chứng. |
+
+### Hoàn thiện tài khoản, báo cáo và nhật ký
+
+| Phiên bản | Nội dung đã thực hiện |
+|---|---|
+| [v0.15.0](https://github.com/lim289/ifs-kpi-management/commit/745c699ff73827d06e3927b7eafbdbc9d417487b) | Tự đổi mật khẩu, lưu lịch sử tài khoản đã xóa, bảo vệ quyền quản trị Dev và phân trang nhật ký theo giờ Việt Nam. |
+| v0.16.0 | Chuyển sang một tài khoản hoạt động cho mỗi đơn vị. Viện cập nhật toàn Viện. Chỉ quản trị viên tạo và đóng yêu cầu bổ sung. |
+| [v0.17.0](https://github.com/lim289/ifs-kpi-management/commit/3cf2b7454f2358c687eb591bb50c233f4d8fcf79) | Bỏ mã riêng, dùng hai trường đăng nhập, đổi mật khẩu tùy chọn. Bổ sung sao lưu độc lập và hướng dẫn vận hành. |
+| [v0.17.1](https://github.com/lim289/ifs-kpi-management/commit/66a5a111ff148a5c66f8ab3ef18b60f6956412cd) | Thêm dòng ghi công Lim, làm rõ KPI chưa cập nhật và chỉ tính lần đăng nhập thất bại vào hạn mức. |
+| [v0.18.0](https://github.com/lim289/ifs-kpi-management/commit/25aac295d5b39326a33a725532a5b3ee52898819) | Lưu nháp trong thẻ trình duyệt, so sánh đơn vị, xuất Excel ba trang, lọc nhật ký theo tài khoản, ngày và thao tác. Giới hạn truy cập nhật ký. [Biên bản kiểm thử](qa-018.md). |
+| [v0.19.0](https://github.com/lim289/ifs-kpi-management/commit/175698405b31f6aa1b09b2e90050c68b1e371af1) | Dùng chung trang đăng nhập cho mọi vai trò. Xác minh danh tính quản trị khi đặt mật khẩu lần đầu và thu hồi phiên cũ khi đổi mật khẩu. |
+
+Hai mốc v0.14.1 và v0.16.0 được đối chiếu từ lịch sử triển khai, không có commit phát hành riêng tương ứng trên nhánh công khai.
+
+<a id="ke-hoach"></a>
+
+## Kế hoạch từ v0.20.0 đến v1.0.0
+
+### Cách theo dõi
 
 Thực hiện lần lượt từ v0.20.0 đến v1.0.0. Các ô trống là việc dự kiến. Chỉ đánh dấu hoàn thành khi có kết quả kiểm thử, thiết bị hoặc môi trường đã thử và liên kết bằng chứng. Nếu kế hoạch cũ khác với phần này, dùng phần này cho các bản tiếp theo.
 
@@ -63,7 +114,11 @@ Thực hiện lần lượt từ v0.20.0 đến v1.0.0. Các ô trống là vi�
 
 ---
 
-## Lịch sử kế hoạch đến v0.6.0
+<a id="ban-cu"></a>
+
+## Bản kế hoạch ban đầu đến v0.6.0
+
+Giữ nguyên để đối chiếu. Các ô bên dưới phản ánh thời điểm lập kế hoạch cũ.
 
 Cập nhật 30/12/2026 — v0.4.0. Mục tiêu: hệ thống KPI cấp viện, quản lý theo năm; không phát sinh chi phí mới.
 
