@@ -1,10 +1,50 @@
 # Kế hoạch phát triển IFS KPI
 
-**01/01/2027 · Bản hiện tại v0.21.0 · Chờ nghiệm thu thiết bị thật · Tiếp theo v0.22.0**
+**01/01/2027 · Mã nguồn v0.21.0 · Ưu tiên khôi phục dữ liệu và chuyển sang Cloudflare độc lập**
 
 Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn vị trong 10 giây trên điện thoại. Người cập nhật cần thấy ngay KPI còn thiếu gì và mở được biểu mẫu từ chính dòng đó.
 
-[Lịch sử phát triển](#lich-su) · [Kế hoạch v0.20.0 đến v1.0.0](#ke-hoach) · [Bản kế hoạch ban đầu](#ban-cu)
+[Quy trình khôi phục](#khoi-phuc) · [Lịch sử phát triển](#lich-su) · [Kế hoạch v0.20.0 đến v1.0.0](#ke-hoach) · [Bản kế hoạch ban đầu](#ban-cu)
+
+<a id="khoi-phuc"></a>
+
+## Ưu tiên trước v0.22.0 — Khôi phục IFS KPI và chuyển sang Cloudflare độc lập
+
+**Đang ở bước 1.** Mục tiêu là giữ địa chỉ truy cập hiện tại nếu khả thi và vận hành được khi không còn quyền truy cập ChatGPT, workspace hoặc thuê bao Plus. GitHub lưu mã nguồn. Cloudflare Workers phục vụ giao diện và API, D1 lưu dữ liệu nghiệp vụ, Google Drive TUAF lưu minh chứng. Duy trì gói miễn phí và kiểm tra hạn mức thực tế trước khi chuyển.
+
+### 1. Xác định nguồn dữ liệu có thể phục hồi
+
+- [x] Đối chiếu mã Worker đang chạy với trang lỗi. Cổng vẫn hoạt động, chuyển tiếp tới Site gốc trả về “Site not found”. Worker này không gắn trực tiếp với D1. Chưa xác định tình trạng D1 gốc.
+- [x] Kiểm kê trên Drive TUAF ngày 01/01/2027. Đã thấy thư mục năm 2027 và ba tệp sao lưu mã hóa. Chưa xác minh nội dung hoặc mức độ đầy đủ của minh chứng. Bằng chứng kiểm tra Cloudflare và Drive lưu trong trao đổi nội bộ ngày 01/01/2027.
+- [ ] **Việc tiếp theo** — Owner kiểm tra khả năng lấy lại quyền truy cập workspace cũ, D1 và khóa gốc trong kho bí mật được phép sử dụng. Nếu vào được, xuất bản sao mới nhất trước khi chuyển. Giữ nguyên nguồn cũ và các bản sao hiện có.
+- [ ] Lập bảng đối chiếu riêng theo thời điểm sao lưu, phiên bản dữ liệu, danh tính Owner, danh mục, tài khoản, báo cáo, nhật ký và tệp. Xác định mọi thay đổi sau mốc sao lưu. Không gửi khóa qua chat hoặc đưa dữ liệu thật, đường dẫn nội bộ hay bản sao lên GitHub.
+
+### 2. Dựng môi trường độc lập để thử
+
+- [ ] Tách Worker thử và D1 trống khỏi cổng hiện tại. Dùng mã v0.21.0, đóng gói giao diện và backend, gắn D1 với tên `DB`, áp dụng migration trong `drizzle/`. Kiểm tra cấu hình triển khai không còn gọi Site cũ. Chặn khởi tạo bằng danh mục giả lập trên môi trường phục hồi.
+- [ ] Thiết lập xác thực và khôi phục quyền Owner độc lập với ChatGPT. Kiểm tra ánh xạ đúng Owner gốc trước khi nhập dữ liệu. Giữ quyền Dev, Viện và đơn vị. Xác minh quyền ở máy chủ và thu hồi phiên cũ.
+- [ ] Cấu hình bí mật riêng cho từng môi trường. Kiểm tra địa chỉ chuyển hướng OAuth, tài khoản Drive TUAF, quyền và liên kết tệp. Thử bằng dữ liệu giả, tách khỏi thư mục nghiệp vụ.
+
+### 3. Phục hồi và đối chiếu
+
+- [ ] Ưu tiên bản xuất từ D1 gốc đã xác minh. Nếu không truy cập được D1, kiểm tra bản `.ifsbak` mới nhất theo [quy trình phục hồi](backup-recovery.md). Xác nhận đúng Owner và khóa gốc. Chỉ phục hồi vào D1 trống, chưa khởi tạo dữ liệu. Nếu bản mới lỗi, kiểm tra bản trước và ghi rõ khoảng dữ liệu thiếu.
+- [ ] Nếu thiếu khóa giải mã, dừng nhánh phục hồi bản mã hóa. Tìm bản xuất độc lập hoặc bộ KPI chính thức đã được Viện xác nhận. Liệt kê phần có thể dựng lại và phần chưa thể lấy lại, kể cả lịch sử và tài khoản. Chỉ dựng lại sau khi Owner duyệt phạm vi.
+- [ ] Đối chiếu 77 KPI nguồn năm 2027 của 6 đơn vị theo mã, mục tiêu, tiêu chí và đơn vị phụ trách. So khớp số bản ghi từng bảng, lịch sử, quyền, liên kết và nội dung tệp theo mã kiểm tra. Ghi riêng sai lệch để xử lý trước khi mở ghi.
+
+### 4. Nghiệm thu và kiểm tra sao lưu độc lập
+
+- [ ] Chạy `npm test` và `npm run build` với Node 24. Đối chiếu [QA v0.21.0](qa-021.md). Kiểm tra đăng nhập, phân quyền chéo đơn vị, cập nhật đồng thời, nháp, báo cáo lũy kế, Excel, trình chiếu và nhật ký. Dùng bộ thử riêng cho mọi thao tác ghi thử.
+- [ ] Thử tải lên, gián đoạn mạng, gửi lại và tải xuống trên máy tính, iPhone và Android. Đo CPU, số yêu cầu, số dòng D1 đọc/ghi và dung lượng khi nhiều người cùng dùng. Nếu vượt hạn mức miễn phí, tối ưu rồi thử lại. Không tự bật dịch vụ trả phí.
+- [ ] Thiết lập lịch sao lưu và cảnh báo khi sao lưu thất bại. Lưu bản sao minh chứng gốc độc lập với Drive và bảo quản khóa riêng. Diễn tập phục hồi vào môi trường trống thứ hai, kiểm tra đăng nhập và đọc lại tệp khi không dùng Site cũ.
+
+### 5. Chuyển cổng và theo dõi
+
+- [ ] Trước khi chuyển, Owner duyệt kết quả đối chiếu và các khoảng thiếu đã xác định. Lưu cấu hình, mã Worker và bản sao cuối. Nếu nguồn cũ còn nhận cập nhật, tạm ngừng ghi và đồng bộ phần phát sinh trước khi chuyển.
+- [ ] Thử trên địa chỉ riêng trước. Khi đạt, chuyển cổng hiện tại sang backend độc lập. Kiểm tra lại OAuth, đăng nhập và quyền truy cập trên địa chỉ chính thức trước khi mở ghi. Chỉ duy trì một nguồn ghi.
+- [ ] Nếu sai quyền, sai số liệu hoặc lỗi lưu tệp, ngừng ghi, bảo toàn mọi cập nhật mới và chuyển sang chế độ bảo trì. Chỉ quay về bản đã kiểm chứng còn hoạt động. Cấu hình chuyển tiếp tới Site đang lỗi không phải phương án phục hồi.
+- [ ] Theo dõi lỗi, hạn mức và lần sao lưu đầu tiên sau chuyển đổi. Cập nhật README, hướng dẫn vận hành, changelog và biên bản nghiệm thu. Owner xác nhận hệ thống chạy độc lập trước khi tiếp tục v0.22.0.
+
+**Cách cập nhật tiến độ** — Sau mỗi bước, ghi ngày, người phụ trách, môi trường, kết quả, bằng chứng và việc tiếp theo. Chỉ đánh dấu hoàn thành phần đã kiểm chứng. Lưu bằng chứng nhạy cảm trong hồ sơ nội bộ. Các mục nghiệm thu thiết bị còn mở ở v0.20.0 và v0.21.0 tiếp tục áp dụng.
 
 <a id="lich-su"></a>
 
@@ -59,7 +99,7 @@ Hai mốc v0.14.1 và v0.16.0 được đối chiếu từ lịch sử triển k
 
 ### Cách theo dõi
 
-Thực hiện lần lượt từ v0.20.0 đến v1.0.0. Các ô trống là việc dự kiến. Chỉ đánh dấu hoàn thành khi có kết quả kiểm thử, thiết bị hoặc môi trường đã thử và liên kết bằng chứng. Nếu kế hoạch cũ khác với phần này, dùng phần này cho các bản tiếp theo.
+Ưu tiên [quy trình khôi phục](#khoi-phuc) trước khi tiếp tục v0.22.0, v0.23.0 và v1.0.0. Các ô trống là việc dự kiến. Chỉ đánh dấu hoàn thành khi có kết quả kiểm thử, thiết bị hoặc môi trường đã thử và liên kết bằng chứng. Nếu kế hoạch cũ khác với phần này, dùng phần này cho các bản tiếp theo.
 
 **Đã có ở v0.19.0** — Đăng nhập chung, biểu mẫu hỗ trợ tự điền, tự đổi mật khẩu, thu hồi phiên, nháp theo thẻ trình duyệt, chặn ghi đè báo cáo cũ, so sánh đơn vị, Excel ba trang và bộ lọc nhật ký. Kế thừa các chức năng này. Người dùng đã thử bản điện thoại trước đợt cải tiến.
 
