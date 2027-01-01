@@ -10,3 +10,6 @@ dist/
 IFS-evidence-*.json
 IFS-*/
 *.bin
+.dev.vars*
+catalog-lock.json
+cloudflare/standalone/wrangler.local.json

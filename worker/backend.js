@@ -819,3 +819,20 @@ export function createWorker(assets,catalog){return {async fetch(req,env){
  }catch(e){const status=e instanceof HttpError?e.status:500;const message=e instanceof HttpError?e.message:'Lỗi máy chủ. Vui lòng thử lại hoặc báo quản trị kỹ thuật.';if(status===500)console.error('IFS KPI backend failure',e?.name||'Error');if(u.pathname==='/api/drive/callback')return new Response(message+' Quay lại trang chính để tiếp tục.',{status,headers:{...safeHeaders,'Content-Type':'text/plain; charset=utf-8'}});return json({error:message},status);}
  }};}
 export { identity,validEmail,metricsCheck,valuesCheck,dateCheck,postGuard,MAX_FILE,MAX_FILES };
+
+// Used only by the offline inventory tool. This does not authorize a restore.
+export async function inventoryBackup(text,env){
+ assert(typeof text==='string'&&text.length<=BACKUP_FILE_MAX,413,'Invalid size');
+ const wrapper=JSON.parse(text);
+ assert(wrapper.format===BACKUP_FORMAT&&/^[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+$/.test(wrapper.encrypted),400,'Invalid backup');
+ const snapshot=JSON.parse(await decrypt(env,wrapper.encrypted));
+ const t=snapshot.tables,owner=t.accounts.find(a=>a.role==='owner');
+ assert(validEmail(ownerEmail(env))&&owner?.principal,400,'Missing owner');
+ const rows=t.kpis.filter(k=>k.year===2027&&k.source_row!==null)
+  .map(k=>[k.id,k.year,k.unit_id,k.code,k.no,k.source_row,k.active,k.title,dbparse(k.metrics)])
+  .sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+ const digest=await sha(JSON.stringify(rows));
+ const summary=await checkSnapshot(snapshot,{digest,count:77},env,owner);
+ assert(new Set(rows.map(r=>r[2])).size===6,400,'Unexpected units');
+ return {summary,units:t.units.length,catalogFingerprint:digest,ownerPrincipalMatches:env.OWNER_PRINCIPAL?owner.principal===env.OWNER_PRINCIPAL:null};
+}
