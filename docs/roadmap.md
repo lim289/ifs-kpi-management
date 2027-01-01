@@ -1,6 +1,6 @@
 # Kế hoạch phát triển IFS KPI
 
-**01/01/2027 · Bản hiện tại v0.19.0 · Bước tiếp theo v0.20.0**
+**01/01/2027 · Bản hiện tại v0.20.0 · Chờ nghiệm thu thiết bị thật · Tiếp theo v0.21.0**
 
 Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn vị trong 10 giây trên điện thoại. Người cập nhật cần thấy ngay KPI còn thiếu gì và mở được biểu mẫu từ chính dòng đó.
 
@@ -8,7 +8,7 @@ Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn v�
 
 <a id="lich-su"></a>
 
-## Lịch sử phát triển từ v0.1.0 đến v0.19.0
+## Lịch sử phát triển từ v0.1.0 đến v0.20.0
 
 Các mốc dưới đây mô tả chức năng tại thời điểm từng bản. Quy định đăng nhập và phân quyền đã thay đổi qua các phiên bản. Xem [nhật ký phát hành](../CHANGELOG.md) và [kế hoạch bảo trì, kiểm thử](maintenance-roadmap.md) để tra cứu chi tiết.
 
@@ -48,6 +48,7 @@ Các mốc dưới đây mô tả chức năng tại thời điểm từng bản
 | [v0.17.1](https://github.com/lim289/ifs-kpi-management/commit/66a5a111ff148a5c66f8ab3ef18b60f6956412cd) | Thêm dòng ghi công Lim, làm rõ KPI chưa cập nhật và chỉ tính lần đăng nhập thất bại vào hạn mức. |
 | [v0.18.0](https://github.com/lim289/ifs-kpi-management/commit/25aac295d5b39326a33a725532a5b3ee52898819) | Lưu nháp trong thẻ trình duyệt, so sánh đơn vị, xuất Excel ba trang, lọc nhật ký theo tài khoản, ngày và thao tác. Giới hạn truy cập nhật ký. [Biên bản kiểm thử](qa-018.md). |
 | [v0.19.0](https://github.com/lim289/ifs-kpi-management/commit/175698405b31f6aa1b09b2e90050c68b1e371af1) | Dùng chung trang đăng nhập cho mọi vai trò. Xác minh danh tính quản trị khi đặt mật khẩu lần đầu và thu hồi phiên cũ khi đổi mật khẩu. |
+| v0.20.0 | Nhớ tên, phiên 30 ngày tùy chọn, tiến độ đơn vị, thẻ KPI và thao tác nhanh. [Biên bản kiểm thử](qa-020.md). |
 
 Hai mốc v0.14.1 và v0.16.0 được đối chiếu từ lịch sử triển khai, không có commit phát hành riêng tương ứng trên nhánh công khai.
 
@@ -65,14 +66,17 @@ Thực hiện lần lượt từ v0.20.0 đến v1.0.0. Các ô trống là vi�
 
 ## v0.20.0 — Đăng nhập và thao tác trên điện thoại
 
-- [ ] Cho phép nhớ tên đăng nhập trên máy cá nhân, có nút quên tài khoản. Tách tùy chọn này khỏi lưu mật khẩu và duy trì phiên.
-- [ ] Thêm hiện/ẩn mật khẩu. Kiểm tra đề nghị lưu và tự điền sau lần đăng nhập thành công trên Safari iPhone và Chrome Android. Dùng trình quản lý mật khẩu của thiết bị, hỗ trợ xác thực sinh trắc học khi có. Không ghi mật khẩu vào bộ nhớ web hay nhật ký.
-- [ ] Cho chọn duy trì đăng nhập tối đa 30 ngày trên máy cá nhân, mặc định tắt. Đồng bộ thời hạn phiên giữa máy chủ và cổng truy cập. Thu hồi khi đăng xuất, đổi hoặc đặt lại mật khẩu, khóa hoặc xóa tài khoản. Thử cả máy dùng chung.
-- [ ] Mở trang đơn vị với kết quả của chính đơn vị ở đầu. Hiện số đạt/tổng và tỷ lệ, ghim KPI chưa xong, đánh dấu bản nháp, thêm nút cập nhật nhanh và lịch sử.
-- [ ] Mỗi KPI hiển thị kết quả/mục tiêu, phần trăm khi tính được, phần còn thiếu, số minh chứng và ngày cập nhật. Ví dụ **3/5 bài · 60% · còn 2 bài**. Tách trạng thái đạt chỉ tiêu và tình trạng thiếu tệp.
-- [ ] Tách từng tiêu chí trong KPI hỗn hợp. Giữ đúng dấu so sánh, ngưỡng tối đa, mục tiêu bằng 0 và mốc đạt/chưa đạt. Khi chưa có cách đo, ghi “Chưa định lượng”. Không tự gán 0% hay 100%.
+- [x] Cho phép nhớ tên đăng nhập trên máy cá nhân, có nút quên tài khoản. Tách tùy chọn này khỏi lưu mật khẩu và duy trì phiên.
+- [x] Thêm hiện/ẩn mật khẩu và hỗ trợ trình quản lý mật khẩu của thiết bị. Không ghi mật khẩu vào bộ nhớ web hay nhật ký.
+- [x] Cho chọn duy trì đăng nhập tối đa 30 ngày trên máy cá nhân, mặc định tắt. Đồng bộ thời hạn phiên giữa máy chủ và cổng truy cập. Thu hồi khi đăng xuất, đổi hoặc đặt lại mật khẩu, khóa hoặc xóa tài khoản. Thử cả máy dùng chung.
+- [x] Mở trang đơn vị với kết quả của chính đơn vị ở đầu. Hiện số đạt/tổng và tỷ lệ, ghim KPI chưa xong, đánh dấu bản nháp, thêm nút cập nhật nhanh và lịch sử.
+- [x] Mỗi KPI hiển thị kết quả/mục tiêu, phần trăm khi tính được, phần còn thiếu, số minh chứng và ngày cập nhật. Ví dụ **3/5 bài · 60% · còn 2 bài**. Tách trạng thái đạt chỉ tiêu và tình trạng thiếu tệp.
+- [x] Tách từng tiêu chí trong KPI hỗn hợp. Giữ đúng dấu so sánh, ngưỡng tối đa, mục tiêu bằng 0 và mốc đạt/chưa đạt. Khi chưa có cách đo, ghi “Chưa định lượng”. Không tự gán 0% hay 100%.
 
-**Nghiệm thu** — Thử màn hình hẹp, bàn phím ảo, cỡ chữ lớn và ứng dụng cài trên màn hình chính. Không bị che nút lưu. Mở biểu mẫu trong một lần chạm, chuyển tài khoản không lộ nháp. Nhắc chọn lại tệp khi mở lại nháp.
+**[Kết quả kiểm thử](qa-020.md)** — Đã thử màn hình hẹp và chữ lớn trong Chrome, mở biểu mẫu một chạm, chuyển tài khoản, khôi phục nháp và nhắc chọn lại tệp. Cả sáu phần đã triển khai. Nghiệm thu thiết bị còn mở.
+
+- [ ] Kiểm tra lời nhắc lưu và tự điền mật khẩu sau khi đăng nhập trên Safari iPhone và Chrome Android, kể cả sinh trắc học nếu có.
+- [ ] Kiểm tra bàn phím ảo không che nút lưu, cài đặt và mở từ màn hình chính trên điện thoại thật.
 
 ## v0.21.0 — Tổng quan Viện và chế độ họp
 

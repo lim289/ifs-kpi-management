@@ -65,3 +65,55 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #cc
 .side-footer .lim-credit{color:#b3cfc5}
 .side-footer .lim-credit strong{color:#e2f2ec}
 .side-footer p{margin-bottom:3px}
+
+/* Authentication and KPI reading on small and large screens */
+.secret-field{position:relative}
+.secret-field input{padding-right:4.5rem}
+.login-panel .secret-field button,.login-panel .login-options button{width:auto;background:transparent;color:var(--green);border:0;font-weight:650;padding:0 .65rem}
+.secret-field button{position:absolute;right:0;top:0;bottom:0}
+.login-panel .login-options,.login-options label{display:flex;align-items:center;gap:.6rem;min-height:44px;flex-wrap:wrap;cursor:pointer}
+.login-options button{margin-left:auto}
+.login-panel .login-options input{width:20px;height:20px;min-height:0;accent-color:var(--green);margin:0;flex:none}
+.login-panel .login-options[hidden]{display:none}
+.login-screen{align-items:safe center;min-height:100dvh;height:auto}
+.login-panel .inline-note{line-height:1.5}
+.kpi-row{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(130px,auto);align-items:center;padding:1.2rem 1.4rem;gap:1.2rem;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.kpi-row h3{margin:.55rem 0 .25rem;font-size:1rem;line-height:1.45}
+.kpi-row small,.unit-total p{color:#50675e;font-size:.875rem;line-height:1.5}
+.kpi-row small{display:block;margin-top:.35rem}
+.kpi-meta,.row-actions,.unit-total>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.row-actions{flex-direction:column;align-items:stretch;gap:2px}
+.row-actions .btn{min-height:44px;justify-content:center}
+.draft-label,.missing{color:#914713;font-size:.875rem}
+.draft-label{background:#fff2dd;padding:.25rem .55rem;border-radius:8px}
+.progress-cell{min-width:0;overflow-wrap:anywhere}
+.progress-cell .pval{font-size:1rem;gap:.5rem;line-height:1.45;flex-wrap:wrap}
+.progress-cell .pval b{color:var(--green)}
+.progress-cell ul{font-size:.9rem;line-height:1.55;padding-left:1.1rem;margin:.45rem 0}
+.my-unit .card-head{background:#e9f4ed;flex-wrap:wrap;gap:.6rem}
+.my-unit .card-head small{font-weight:700;color:#286449;letter-spacing:.05em}
+.my-unit .card-head h2{margin-top:.3rem}
+.unit-total{padding:1rem 1.4rem}
+.unit-total>div:first-child{justify-content:space-between;font-size:1.3rem;margin-bottom:.7rem;color:var(--nav)}
+.unit-total p{margin:.65rem 0 0}
+#report-form{scroll-margin-top:1rem}
+.drawer-body{padding-bottom:calc(2rem + env(safe-area-inset-bottom,0px));scroll-padding-bottom:2rem}
+@media(max-width:780px){
+ .kpi-row{grid-template-columns:minmax(0,1fr);gap:.7rem;padding:1rem}
+ .row-actions{flex-direction:row;gap:.4rem;flex-wrap:wrap}
+ .row-actions .btn{flex:1 1 auto;padding:.45rem .6rem}
+ .unit-total{padding:1rem}
+ .login-screen{padding:12px}
+ .login-panel{min-width:0}
+ .drawer .metric-block{flex-wrap:wrap}
+ .drawer .metric-info,.drawer .metric-block input,.drawer .metric-block select{min-width:0;max-width:100%;overflow-wrap:anywhere}
+ .drawer .metric-info{flex:1 1 180px}
+ .drawer .metric-block input,.drawer .metric-block select{flex:1 1 110px}
+ .drawer .metric-block{grid-template-columns:minmax(0,1fr)}
+ .drawer .drawer-body{padding-bottom:calc(3rem + env(safe-area-inset-bottom,0px))}
+ .hero-actions{flex-wrap:wrap}
+}
+.login-panel h1{color:var(--nav)}
+.login-panel #long-choice,.login-options label{flex-wrap:nowrap;line-height:1.4}
+.login-options input{flex-shrink:0}
+.progress-cell .pval strong{color:var(--ink)}

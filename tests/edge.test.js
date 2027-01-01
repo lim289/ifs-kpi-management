@@ -65,3 +65,14 @@ test('loopback disconnect during multipart transfer and after storage, then repl
   assert.equal(attempt,3);assert.equal(stored.size,1);assert.deepEqual(stored.get(id),bytes)
  }finally{server.closeAllConnections();server.close()}
 })
+
+test('gateway retains only supported lifetimes, including opt-in and logout',async()=>{
+ for(const [input,expected] of [[43200,43200],[2592000,2592000],[9000000,43200]]){
+  const response=await gateway(new Request(site+'/api/login',{method:'POST',headers:{Origin:site,'Content-Type':'application/json'},body:'{}'}),backend,async()=>Response.json({ok:true},{headers:{'Set-Cookie':'ifs_session='+'x'.repeat(43)+'; Path=/; Max-Age='+input}}));
+  assert.equal(response.headers.get('Set-Cookie'),'ifs_session='+'x'.repeat(43)+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+expected);
+ }
+ const session=await gateway(new Request(site+'/api/session'),backend,async()=>Response.json({},{headers:{'X-IFS-Session-Days':'30'}}));
+ assert.equal(session.headers.get('X-IFS-Session-Days'),'30');
+ const out=await gateway(new Request(site+'/api/logout',{method:'POST',headers:{Origin:site,'Content-Type':'application/json'},body:'{}'}),backend,async()=>Response.json({ok:true}));
+ assert.match(out.headers.get('Set-Cookie'),/Max-Age=0$/);
+});

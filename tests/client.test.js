@@ -95,3 +95,30 @@ test('rendered login, Dev, institute and unit screens omit private identity and 
   }
  }
 });
+
+test('v0.20 name recall is optional, can be erased and handles disabled browser storage',()=>{
+ const map=new Map(),ctx={localStorage:{getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)}};
+ vm.runInNewContext(src.slice(src.indexOf('const nameKey'),src.indexOf('function initLogin')),ctx);
+ assert.equal(ctx.savedName(),'');ctx.savedName('  unit.01 ');assert.equal(ctx.savedName(),'unit.01');assert.equal(map.size,1);
+ ctx.savedName('');assert.equal(map.size,0);delete ctx.localStorage;assert.equal(ctx.savedName(),'');assert.equal(ctx.savedName('unit.01'),false);
+ assert.match(src,/autocomplete="current-password"/);assert.match(src,/keepSession:longSessions&&/);
+});
+test('v0.20 progress distinguishes unknowns, limits, milestones, mixed criteria and missing files',()=>{
+ const s=M.initial(catalog,false),actor={role:'unit',unitId:'CL',id:'qa'};
+ const ctx={M,s,actor,unit:()=>({short:'Test'}),icon:()=>'',esc:String,num:String,pill:x=>x,bar:()=>'',year:2027};
+ vm.runInNewContext(src.slice(src.indexOf('function fmtTarget'),src.indexOf('function render(){',src.indexOf('function fmtTarget'))),ctx);
+ const m={kind:'count',target:5,op:'gte',unit:'bài',label:'A'};
+ const fmt=(op,v,target=5)=>ctx.metricLine({...m,op,target},v);
+ assert.equal(fmt('gte',3),'3/5 bài · Còn 2 bài');
+ assert.match(fmt('gte',6),/Vượt 1/);assert.match(fmt('gt',5),/Chưa đạt/);
+ assert.match(fmt('lt',6),/giảm hơn 1/);assert.match(fmt('lte',5),/Đạt/);
+ assert.match(fmt('eq',0,0),/Đạt/);assert.match(fmt('gte',2,null),/Chưa định lượng/);
+ assert.equal(ctx.metricLine({...m,kind:'milestone',target:1},1),'Đã đạt mốc');
+ const k={id:'k',metrics:[m,{...m,target:null}],year:2027,unitId:'CL',active:true};
+ const report={kpiId:'k',values:[5,3],files:[],createdAt:'2027-01-01T12:00Z'};s.reports.push(report);
+ assert.match(ctx.progress(k),/1\/2 tiêu chí/);assert.doesNotMatch(ctx.progress(k),/%/);
+ k.metrics=[m];assert.match(ctx.kpiRow(k),/Chưa có minh chứng/);assert.match(ctx.kpiRow(k),/100%/);
+ const b={...k,id:'other',unitId:'BIO'};assert.equal(ctx.orderedKpis([k,b])[0],b);
+ assert.doesNotMatch(ctx.kpiRow(b),/data-edit|minh chứng/);
+ s.years[2027].locked=true;assert.doesNotMatch(ctx.kpiRow(k),/data-edit/);
+});

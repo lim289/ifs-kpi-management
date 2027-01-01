@@ -624,3 +624,35 @@ test('shared gateway passes password session and filtered audit with no identity
  assert.equal((await post('logout',{})).status,200);
  assert.equal((await post('mutate',log)).status,401);
 });
+
+test('v0.20 opt-in sessions expire server-side, logout and account controls revoke them',async()=>{
+ const db={...env,DB:new D1},send=(path,user,body,cookie)=>worker.fetch(request('/api/'+path,user,body,{headers:cookie?{Cookie:cookie}:{}}),db);
+ await send('init',owner,{});
+ assert.equal((await send('session')).headers.get('X-IFS-Session-Days'),'30');
+ const username='demo.session';
+ const created=await (await send('mutate',owner,{action:'create-account',name:'QA',role:'institute',username})).json();
+ const id=db.DB.raw.prepare('SELECT account_id FROM local_credentials WHERE username=?').get(username).account_id;
+ const password=created.credential.password;
+ async function sign(keepSession){
+  const age=keepSession===true?2592000:43200;
+  const res=await send('login',null,{username,password,keepSession});
+  assert.equal(res.status,200);const raw=res.headers.get('Set-Cookie');
+  assert.match(raw,new RegExp('HttpOnly; Secure; SameSite=Strict; Max-Age='+age+'$'));
+  const expires=db.DB.raw.prepare('SELECT expires_at FROM local_sessions ORDER BY rowid DESC LIMIT 1').get().expires_at;
+  assert(Math.abs(expires-Math.floor(Date.now()/1000)-age)<3);
+  return raw.split(';')[0];
+ }
+ const expired=await sign();db.DB.raw.exec('UPDATE local_sessions SET expires_at=0');
+ const revoked=async cookie=>assert.equal((await send('state',null,undefined,cookie)).status,401);
+ await revoked(expired);const short=await sign('true');await send('logout',null,{},short);await revoked(short);
+ const current=await sign(true),other=await sign(true);
+ await send('logout',null,{},current);await revoked(current);assert.equal((await send('state',null,undefined,other)).status,200);
+ assert.equal((await send('mutate',null,{action:'change-password',current:password,password:crypto.randomUUID()},other)).status,200);
+ await revoked(other);
+ const admin=async action=>assert.equal((await send('mutate',owner,{action,id})).status,200);
+ await admin('reset-password');
+ for(const action of ['reset-password','toggle-account','archive-account']){
+  const cookie=await sign(true);await admin(action);await revoked(cookie);
+  if(action==='toggle-account')await admin(action);
+ }
+});

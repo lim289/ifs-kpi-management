@@ -7,7 +7,7 @@ const failure = (status,error) => Response.json({error},{status,headers:{
   'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex'
 }})
 const responseHeaders = ['Content-Type','Content-Disposition','Content-Security-Policy',
-  'Permissions-Policy','Referrer-Policy','X-Content-Type-Options']
+  'X-IFS-Session-Days','Permissions-Policy','Referrer-Policy','X-Content-Type-Options']
 
 export async function gateway(request,origin,send=fetch){
   const url = new URL(request.url)
@@ -53,8 +53,9 @@ export async function gateway(request,origin,send=fetch){
       const cookies=upstream.headers.getSetCookie?.()??[upstream.headers.get('Set-Cookie')||'']
       const token=cookies.map(c=>/^ifs_session=([-_a-zA-Z0-9]{43});/.exec(c)).find(Boolean)
       const login=path==='/api/login'
+      const age=token&&/;\s*Max-Age=2592000(?:;|$)/i.test(token.input)?2592000:43200
       if(login&&!token)return failure(502,'Không nhận được phiên đăng nhập.')
-      out.set('Set-Cookie','ifs_session='+(login?token[1]:'')+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+(login?43200:0))
+      out.set('Set-Cookie','ifs_session='+(login?token[1]:'')+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+(login?age:0))
     }
     return new Response(upstream.body,{status:upstream.status,headers:out})
   }catch{return failure(502,'Không kết nối được hệ thống. Kiểm tra lịch sử trước khi gửi lại.')}

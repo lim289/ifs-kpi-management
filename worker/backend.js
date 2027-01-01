@@ -216,7 +216,7 @@ const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
 const sha=async x=>b64(new Uint8Array(await crypto.subtle.digest('SHA-256',typeof x==='string'?enc.encode(x):x)));
 const normalizeUsername=v=>typeof v==='string'?v.trim().toLowerCase():'';
 const validUsername=v=>typeof v==='string'&&v.length>=3&&v.length<=100&&/^[a-z0-9][a-z0-9_.-]*(?:@[a-z0-9][a-z0-9_.-]*)?$/.test(v);
-const SESSION_AGE=43200;
+const SESSION_AGE=43200,PERSONAL_AGE=30*86400;
 const sessionCookie=(token,maxAge=SESSION_AGE)=>'ifs_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+maxAge;
 function cookieToken(req){const m=(req.headers.get('Cookie')||'').match(/(?:^|;\s*)ifs_session=([^;]*)/);return m?m[1]:null;}
 async function passwordMac(env,username,password){
@@ -273,8 +273,8 @@ async function login(req,env){
   await auditStmt(env,ac||{id:'anonymous',name:'Chưa xác thực'},'Đăng nhập thất bại',{method:'local'}).run();
   fail(401,'Tên đăng nhập hoặc mật khẩu không đúng.');
  }
- const token=random(),hash=await sha(token),now=Math.floor(Date.now()/1000);
- const result=await sql(env,'INSERT INTO local_sessions(token_hash,account_id,expires_at,created_at) SELECT ?,a.id,?,? FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=? AND a.active=1 AND lc.password_mac=?',hash,now+SESSION_AGE,iso(),ac.id,mac).run();
+ const token=random(),hash=await sha(token),now=Math.floor(Date.now()/1000),age=d.keepSession===true?PERSONAL_AGE:SESSION_AGE;
+ const result=await sql(env,'INSERT INTO local_sessions(token_hash,account_id,expires_at,created_at) SELECT ?,a.id,?,? FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=? AND a.active=1 AND lc.password_mac=?',hash,now+age,iso(),ac.id,mac).run();
  assert(result.meta?.changes===1,401,'Tên đăng nhập hoặc mật khẩu không đúng.');
  // Release only this successful attempt. Keep earlier failures and any concurrent attempts.
  await env.DB.batch([
@@ -283,7 +283,7 @@ async function login(req,env){
  ]);
  const previous=cookieToken(req);if(previous)await sql(env,'DELETE FROM local_sessions WHERE token_hash=?',await sha(previous)).run();
  await auditStmt(env,ac,'Đăng nhập thành công',{method:'local'}).run();
- const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie(token));return r;
+ const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie(token,age));return r;
 }
 function credentialAllowed(env,a){
  if(a.role!=='owner')return a.auth_kind==='local'&&a.username!==ownerEmail(env);
@@ -807,7 +807,11 @@ async function api(req,env,catalog){
 }
 export function createWorker(assets,catalog){return {async fetch(req,env){
  const u=new URL(req.url);try{
- if(u.pathname.startsWith('/api/'))return await api(req,env,catalog);
+ if(u.pathname.startsWith('/api/')){
+  const response=await api(req,env,catalog);
+  if(u.pathname==='/api/session')response.headers.set('X-IFS-Session-Days','30');
+  return response;
+ }
  if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Phương thức không hỗ trợ'},405);
  const key=u.pathname==='/'?'/index.html':u.pathname;const asset=Object.hasOwn(assets,key)?assets[key]:null;if(!asset)return json({error:'Không tìm thấy trang'},404);
  // HTML/CSS/client JS expose no KPI catalog, identities, tokens, or records.
