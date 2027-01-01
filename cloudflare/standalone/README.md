@@ -21,3 +21,10 @@ Dùng máy tin cậy với Node 24. Nạp DRIVE_TOKEN_KEY gốc và OWNER_EMAIL 
 5. Môi trường phục hồi phải có D1 khác và IFS_MODE=recovery. Chỉ đóng gói bằng `node scripts/build-standalone.mjs recovery` khi đã có catalog-lock.json riêng gồm count 77 và digest SHA-256 base64url được đối chiếu theo checkSnapshot. Đổi main và migrations_dir sang dist/recovery tương ứng. Lưu riêng bí mật gốc. Kiểm tra điều kiện tại [roadmap](../../docs/roadmap.md#khoi-phuc) trước khi phục hồi.
 
 Nếu không xác minh được email, mã Owner hoặc khóa, dừng phục hồi thật. Liên hệ chủ workspace cũ để lấy quyền xuất dữ liệu hoặc dùng phương án dựng lại đã được duyệt.
+
+## Biên bản thử Cloudflare ngày 01/01/2027
+
+- Codex đã tạo Worker và D1 riêng cho QA. D1 trống trước khi áp dụng trực tiếp SQL của bốn migration bằng Console. Sau đó đối chiếu sqlite_schema thấy 41 bảng, 12 chỉ mục tường minh và 6 trigger. Binding DB được xác nhận trong Dashboard. Chưa ghi danh mục hoặc tài khoản vào D1. Không chạy lại migration từ đầu trên DB này vì Console không ghi lịch sử Wrangler.
+- Bản xem công khai hiện chạy bằng lệnh đóng gói `node scripts/build-preview.mjs`, đầu ra `dist/preview/index.js`. Chỉ dùng tệp mẫu đã khóa theo SHA-256 của bản công khai. Không thay dấu kiểm tra để chấp nhận dữ liệu nội bộ. Worker chỉ trả nội dung mẫu được đóng gói sẵn, không dùng binding, không ghi hoặc đăng nhập. Các ngày báo cáo thuộc kịch bản minh họa cố định.
+- Đạt 53/53 kiểm thử Node 24. Trên Cloudflare Preview, lọc 47 KPI mẫu chưa cập nhật. Trên URL QA công khai, xác minh 7/77 KPI đạt trong kịch bản, 6 đơn vị và vào/thoát chế độ họp. Chưa kiểm tra ghi trên D1 qua Worker, OAuth thật, Drive, tệp, thiết bị di động hay tải đồng thời trên mạng.
+- Để thử có đăng nhập, dùng bản qa ở trên với cấu hình riêng. Không cấp quyền dữ liệu thật cho URL minh họa. Giữ riêng môi trường khôi phục, không dùng URL này làm cổng chính thức. Nếu bản xem bị lỗi, tắt địa chỉ QA hoặc quay về đúng phiên bản chỉ xem đã kiểm tra.
