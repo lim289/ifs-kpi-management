@@ -10,13 +10,14 @@ Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn v�
 
 ## Ưu tiên trước v0.22.0 — Khôi phục IFS KPI và chuyển sang Cloudflare độc lập
 
-**Bước 1 đang chờ xác minh quyền và khóa gốc. Đã thử một phần bước 2 trên máy ngày 01/01/2027.** Mục tiêu là giữ địa chỉ truy cập hiện tại nếu khả thi và vận hành được khi không còn quyền truy cập ChatGPT, workspace hoặc thuê bao Plus. GitHub lưu mã nguồn. Cloudflare Workers phục vụ giao diện và API, D1 lưu dữ liệu nghiệp vụ, Google Drive TUAF lưu minh chứng. Duy trì gói miễn phí và kiểm tra hạn mức thực tế trước khi chuyển.
+**Đã mở [bản xem chỉ dùng dữ liệu mẫu](https://ifs-kpi-qa.hieuquyen289.workers.dev/). Chưa khôi phục dữ liệu nghiệp vụ hoặc chuyển cổng.** Mục tiêu là giữ địa chỉ truy cập hiện tại nếu khả thi và vận hành được khi không còn quyền truy cập ChatGPT, workspace hoặc thuê bao Plus. GitHub lưu mã nguồn. Cloudflare Workers phục vụ giao diện và API, D1 lưu dữ liệu nghiệp vụ, Google Drive TUAF lưu minh chứng. Duy trì gói miễn phí và kiểm tra hạn mức thực tế trước khi chuyển.
 
 ### 1. Xác định nguồn dữ liệu có thể phục hồi
 
 - [x] Đối chiếu mã Worker đang chạy với trang lỗi. Cổng vẫn hoạt động, chuyển tiếp tới Site gốc trả về “Site not found”. Worker này không gắn trực tiếp với D1. Chưa xác định tình trạng D1 gốc.
 - [x] Kiểm kê trên Drive TUAF ngày 01/01/2027. Đã thấy thư mục năm 2027 và ba tệp sao lưu mã hóa. Chưa xác minh nội dung hoặc mức độ đầy đủ của minh chứng. Bằng chứng kiểm tra Cloudflare và Drive lưu trong trao đổi nội bộ ngày 01/01/2027.
-- [ ] **Việc tiếp theo** — Owner kiểm tra khả năng lấy lại quyền truy cập workspace cũ, D1 và khóa gốc trong kho bí mật được phép sử dụng. Nếu vào được, xuất bản sao mới nhất trước khi chuyển. Giữ nguyên nguồn cũ và các bản sao hiện có.
+- [x] Ngày 01/01/2027, Owner xác nhận workspace cũ không còn. Codex kiểm tra tài khoản Cloudflare hiện có, không thấy D1 nào trước khi tạo D1 thử. Chưa rõ tình trạng D1 bên hosting cũ. Giữ nguyên ba bản sao mã hóa.
+- [ ] **Việc tiếp theo** — Tiếp nhận bản xuất độc lập có nguồn gốc xác minh được hoặc bảng giao KPI chính thức. Chưa tìm được bản phù hợp trong các nguồn Drive, thư, Thư viện và lịch sử đã rà soát. Không dùng mẫu làm dữ liệu nghiệp vụ.
 - [ ] Lập bảng đối chiếu riêng theo thời điểm sao lưu, phiên bản dữ liệu, danh tính Owner, danh mục, tài khoản, báo cáo, nhật ký và tệp. Xác định mọi thay đổi sau mốc sao lưu. Không gửi khóa qua chat hoặc đưa dữ liệu thật, đường dẫn nội bộ hay bản sao lên GitHub.
 
 Chưa xác định được nơi lưu `DRIVE_TOKEN_KEY` và `LOCAL_AUTH_KEY` gốc. Chưa giải mã ba bản sao hoặc xác minh danh tính Owner gốc.
@@ -29,6 +30,12 @@ Chưa xác định được nơi lưu `DRIVE_TOKEN_KEY` và `LOCAL_AUTH_KEY` g�
 - [ ] Tách Worker thử và D1 trống khỏi cổng hiện tại. Dùng mã v0.21.0, đóng gói giao diện và backend, gắn D1 với tên `DB`, áp dụng migration trong `drizzle/`. Kiểm tra cấu hình triển khai không còn gọi Site cũ. Chặn khởi tạo bằng danh mục giả lập trên môi trường phục hồi.
 - [ ] Thiết lập xác thực và khôi phục quyền Owner độc lập với ChatGPT. Kiểm tra ánh xạ đúng Owner gốc trước khi nhập dữ liệu. Giữ quyền Dev, Viện và đơn vị. Xác minh quyền ở máy chủ và thu hồi phiên cũ.
 - [ ] Cấu hình bí mật riêng cho từng môi trường. Kiểm tra địa chỉ chuyển hướng OAuth, tài khoản Drive TUAF, quyền và liên kết tệp. Thử bằng dữ liệu giả, tách khỏi thư mục nghiệp vụ.
+
+#### Kết quả thử trực tuyến ngày 01/01/2027
+
+- [x] Codex tạo Worker và D1 riêng, gắn DB và chạy bốn migration qua Console. Kiểm tra thấy 41 bảng, 12 chỉ mục tường minh và 6 trigger. Chưa chạy nghiệp vụ trên D1.
+- [x] Triển khai bản chỉ xem với 77 KPI mẫu của 6 đơn vị. Bản này không đọc DB hoặc Drive. Kiểm tra tổng quan, lọc 47 KPI chưa cập nhật, vào và thoát trình chiếu. Build và 53/53 kiểm thử cục bộ đạt. Xem [biên bản QA](https://github.com/lim289/ifs-kpi-management/blob/d94d900346232d764f34af69dd4d199233be5e9b/cloudflare/standalone/README.md).
+- [ ] Kiểm tra bản có xác thực với danh tính Google đã xác minh và cấu hình riêng, sau đó thử đọc ghi D1 và Drive trên bộ thử. Chưa có bằng chứng nghiệm thu cho bước 3–5.
 
 ### 3. Phục hồi và đối chiếu
 
