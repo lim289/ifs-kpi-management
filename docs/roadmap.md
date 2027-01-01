@@ -10,14 +10,14 @@ Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn v�
 
 ## Ưu tiên trước v0.22.0 — Khôi phục IFS KPI và chuyển sang Cloudflare độc lập
 
-**Đã mở [bản xem chỉ dùng dữ liệu mẫu](https://ifs-kpi-qa.hieuquyen289.workers.dev/). Chưa khôi phục dữ liệu nghiệp vụ hoặc chuyển cổng.** Mục tiêu là giữ địa chỉ truy cập hiện tại nếu khả thi và vận hành được khi không còn quyền truy cập ChatGPT, workspace hoặc thuê bao Plus. GitHub lưu mã nguồn. Cloudflare Workers phục vụ giao diện và API, D1 lưu dữ liệu nghiệp vụ, Google Drive TUAF lưu minh chứng. Duy trì gói miễn phí và kiểm tra hạn mức thực tế trước khi chuyển.
+**Đã mở [bản xem chỉ dùng dữ liệu mẫu](https://ifs-kpi-qa.hieuquyen289.workers.dev/). Đã dựng lại danh mục ngoại tuyến. Chưa phục hồi lịch sử hoặc chuyển cổng.** Mục tiêu là giữ địa chỉ truy cập hiện tại nếu khả thi và vận hành được khi không còn quyền truy cập ChatGPT, workspace hoặc thuê bao Plus. GitHub lưu mã nguồn. Cloudflare Workers phục vụ giao diện và API, D1 lưu dữ liệu nghiệp vụ, Google Drive TUAF lưu minh chứng. Duy trì gói miễn phí và kiểm tra hạn mức thực tế trước khi chuyển.
 
 ### 1. Xác định nguồn dữ liệu có thể phục hồi
 
 - [x] Đối chiếu mã Worker đang chạy với trang lỗi. Cổng vẫn hoạt động, chuyển tiếp tới Site gốc trả về “Site not found”. Worker này không gắn trực tiếp với D1. Chưa xác định tình trạng D1 gốc.
 - [x] Kiểm kê trên Drive TUAF ngày 01/01/2027. Đã thấy thư mục năm 2027 và ba tệp sao lưu mã hóa. Chưa xác minh nội dung hoặc mức độ đầy đủ của minh chứng. Bằng chứng kiểm tra Cloudflare và Drive lưu trong trao đổi nội bộ ngày 01/01/2027.
 - [x] Ngày 01/01/2027, Owner xác nhận workspace cũ không còn. Codex kiểm tra tài khoản Cloudflare hiện có, không thấy D1 nào trước khi tạo D1 thử. Chưa rõ tình trạng D1 bên hosting cũ. Giữ nguyên ba bản sao mã hóa.
-- [ ] **Việc tiếp theo** — Tiếp nhận bản xuất độc lập có nguồn gốc xác minh được hoặc bảng giao KPI chính thức. Chưa tìm được bản phù hợp trong các nguồn Drive, thư, Thư viện và lịch sử đã rà soát. Không dùng mẫu làm dữ liệu nghiệp vụ.
+- [x] Ngày 01/01/2027, Owner cung cấp bảng nguồn. Codex xác minh 77 KPI thuộc 6 đơn vị. Giữ tệp, bản đối chiếu và dữ liệu chuyển đổi trong hồ sơ riêng.
 - [ ] Lập bảng đối chiếu riêng theo thời điểm sao lưu, phiên bản dữ liệu, danh tính Owner, danh mục, tài khoản, báo cáo, nhật ký và tệp. Xác định mọi thay đổi sau mốc sao lưu. Không gửi khóa qua chat hoặc đưa dữ liệu thật, đường dẫn nội bộ hay bản sao lên GitHub.
 
 Chưa xác định được nơi lưu `DRIVE_TOKEN_KEY` và `LOCAL_AUTH_KEY` gốc. Chưa giải mã ba bản sao hoặc xác minh danh tính Owner gốc.
@@ -38,6 +38,9 @@ Chưa xác định được nơi lưu `DRIVE_TOKEN_KEY` và `LOCAL_AUTH_KEY` g�
 - [ ] Kiểm tra bản có xác thực với danh tính Google đã xác minh và cấu hình riêng, sau đó thử đọc ghi D1 và Drive trên bộ thử. Chưa có bằng chứng nghiệm thu cho bước 3–5.
 
 ### 3. Phục hồi và đối chiếu
+
+- [x] 01/01/2027, Codex đã thử nhập từ Excel qua API cục bộ trên SQLite, khởi tạo lại không nhân đôi và đọc lại đủ 77 KPI, 6 đơn vị. Đã tạo bản xem nội bộ ngoại tuyến. Không nhập dữ liệu vào QA công khai.
+- [ ] Đối chiếu năm trong tiêu đề, số thứ tự khuyết, mã mới và 88 tiêu chí đề xuất trước khi tính kết quả. Hai chỉ tiêu chưa có ngưỡng. Chưa phục hồi tài khoản, báo cáo, lịch sử và liên kết minh chứng.
 
 - [ ] Ưu tiên bản xuất từ D1 gốc đã xác minh. Nếu không truy cập được D1, kiểm tra bản `.ifsbak` mới nhất theo [quy trình phục hồi](backup-recovery.md). Xác nhận đúng Owner và khóa gốc. Chỉ phục hồi vào D1 trống, chưa khởi tạo dữ liệu. Nếu bản mới lỗi, kiểm tra bản trước và ghi rõ khoảng dữ liệu thiếu.
 - [ ] Nếu thiếu khóa giải mã, dừng nhánh phục hồi bản mã hóa. Tìm bản xuất độc lập hoặc bộ KPI chính thức đã được Viện xác nhận. Liệt kê phần có thể dựng lại và phần chưa thể lấy lại, kể cả lịch sử và tài khoản. Chỉ dựng lại sau khi Owner duyệt phạm vi.
