@@ -70,7 +70,7 @@ test('management workbook has three sheets, respects selection, stores formula-l
  const ctx={s,M,actor:{role:'dev'},year:2027,Blob,TextEncoder,download:b=>result=b};
  vm.runInNewContext(src.slice(src.indexOf('function managementButton'),src.indexOf('function dashboard')),ctx);
  const items=s.kpis.filter(k=>k.unitId===s.units[0].id);
- assert.equal(ctx.summaryRows(items).length,2);
+ assert.equal(ctx.summaryRows(items).length,3);
  ctx.managementExport(items,[['Tên'],...items.map(()=>['=1+1 & <a>'])]);
  const data=Buffer.from(await result.arrayBuffer());assert.equal(data.readUInt32LE(),0x04034b50);
  assert(data.includes('sheet3.xml'));assert(data.includes('=1+1 &amp; &lt;a&gt;'));assert(!data.includes('<f>'));
@@ -106,7 +106,7 @@ test('v0.20 name recall is optional, can be erased and handles disabled browser 
 test('v0.20 progress distinguishes unknowns, limits, milestones, mixed criteria and missing files',()=>{
  const s=M.initial(catalog,false),actor={role:'unit',unitId:'CL',id:'qa'};
  const ctx={M,s,actor,unit:()=>({short:'Test'}),icon:()=>'',esc:String,num:String,pill:x=>x,bar:()=>'',year:2027};
- vm.runInNewContext(src.slice(src.indexOf('function fmtTarget'),src.indexOf('function render(){',src.indexOf('function fmtTarget'))),ctx);
+ vm.runInNewContext(src.slice(src.indexOf('function fmtTarget'),src.indexOf('const view21=')),ctx);
  const m={kind:'count',target:5,op:'gte',unit:'bài',label:'A'};
  const fmt=(op,v,target=5)=>ctx.metricLine({...m,op,target},v);
  assert.equal(fmt('gte',3),'3/5 bài · Còn 2 bài');
@@ -121,4 +121,40 @@ test('v0.20 progress distinguishes unknowns, limits, milestones, mixed criteria 
  const b={...k,id:'other',unitId:'BIO'};assert.equal(ctx.orderedKpis([k,b])[0],b);
  assert.doesNotMatch(ctx.kpiRow(b),/data-edit|minh chứng/);
  s.years[2027].locked=true;assert.doesNotMatch(ctx.kpiRow(k),/data-edit/);
+});
+const demo21=M=>{
+ const s={asOf:'2027-04-12T12:00:00Z',years:{2027:{locked:false}},units:[],kpis:[],reports:[],reviews:[],accounts:[],drive:{connected:true},actor:{id:'demo21',name:'Demo Private',authKind:'local',role:'institute'},rev:1};
+ const labels=['Trung tâm học tập mẫu','Phòng nghiên cứu','Trung tâm phát triển công nghệ và chuyển giao','Phòng tổng hợp','Bộ môn khoa học','Bộ môn quản lý tài nguyên và khí hậu'];
+ [12,10,13,12,15,15].forEach((n,i)=>{
+  const unitId='U'+i;
+  s.units.push({id:unitId,short:labels[i],name:labels[i],icon:'leaf'});
+  for(let j=0;j<n;j++){
+   const id=unitId+'-'+j;
+   s.kpis.push({id,code:id,unitId,active:true,year:2027,title:'KPI mẫu '+id,metrics:[{op:'gte',kind:'count',target:5,label:'Tổng',unit:'bài'}]});
+   if(j<[1,2,8,6,7,8][i])s.reports.push({kpiId:id,id,actor:'Demo Private',date:'2027-01-12',createdAt:'2027-0'+(j%4+1)+'-12T10:00:00Z',values:[5],files:i===0?[]:[{name:'private.pdf'}]});
+   if(j===n-1)s.reviews.push({id,kpiId:id,type:'request',status:'open',message:'private request',createdAt:'2027-02-12T10:00:00Z'});
+  }
+ });
+ return s;
+};
+test('v0.21 institute, filtered list, Excel and meeting agree; no personal fields on slides',async()=>{
+ const state=demo21(M),app={},overlay={};
+ const ctx={M,state,navigator:{},setInterval(){},window:{addEventListener(){}},document:{addEventListener(){},querySelector:q=>q==='#app'?app:q==='#overlay'?overlay:null,getElementById(){}}};
+ vm.createContext(ctx);
+ const run=code=>vm.runInContext(code,ctx);
+ run(src.slice(src.indexOf('const $='),src.lastIndexOf('networkStatus();start();')));
+ run('s=state;actor=s.actor;render()');
+ for(const value of ['32/77','41,6%','1/12','8,3%','2/10','20%','Tỷ lệ thấp nhất'])assert(app.innerHTML.includes(value),value);
+ assert.equal(run('summaryRows(allItems())[1].join("/")'),'Toàn Viện/77/32/0/39/6/41.6/1');
+ assert.equal(run("statusFilter='missing';filtered(allItems()).length"),1);
+ assert.equal(run("statusFilter='none';filtered(allItems()).length"),39);
+ assert.equal(run("statusFilter='need';filtered(allItems()).length"),6);
+ assert.equal(run('summaryRows(filtered(allItems()))[1][0]'),'Tổng sau lọc');
+ assert.equal(run("statusFilter='';unitFilter='U0';filtered(allItems()).length"),12);
+ assert.equal(run("M.byUnit(s,allItems(),true)[0].unit.id"),'U0');
+ run("view21.meeting=true;render()");
+ assert.match(app.innerHTML,/32\/77 KPI đạt/);assert.match(app.innerHTML,/41,6%/);
+ assert.equal(app.innerHTML.split('class="slide-row"').length,7);
+ assert.doesNotMatch(app.innerHTML,/private|Đăng xuất|sidebar|file-chip|Demo Private|account-info|Yêu cầu bổ sung \(/i);
+ run('exitMeeting()');assert.match(app.innerHTML,/Chế độ họp/);
 });

@@ -1,6 +1,6 @@
 # Kế hoạch phát triển IFS KPI
 
-**01/01/2027 · Bản hiện tại v0.20.0 · Chờ nghiệm thu thiết bị thật · Tiếp theo v0.21.0**
+**01/01/2027 · Bản hiện tại v0.21.0 · Chờ nghiệm thu thiết bị thật · Tiếp theo v0.22.0**
 
 Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn vị trong 10 giây trên điện thoại. Người cập nhật cần thấy ngay KPI còn thiếu gì và mở được biểu mẫu từ chính dòng đó.
 
@@ -8,7 +8,7 @@ Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn v�
 
 <a id="lich-su"></a>
 
-## Lịch sử phát triển từ v0.1.0 đến v0.20.0
+## Lịch sử phát triển từ v0.1.0 đến v0.21.0
 
 Các mốc dưới đây mô tả chức năng tại thời điểm từng bản. Quy định đăng nhập và phân quyền đã thay đổi qua các phiên bản. Xem [nhật ký phát hành](../CHANGELOG.md) và [kế hoạch bảo trì, kiểm thử](maintenance-roadmap.md) để tra cứu chi tiết.
 
@@ -49,6 +49,7 @@ Các mốc dưới đây mô tả chức năng tại thời điểm từng bản
 | [v0.18.0](https://github.com/lim289/ifs-kpi-management/commit/25aac295d5b39326a33a725532a5b3ee52898819) | Lưu nháp trong thẻ trình duyệt, so sánh đơn vị, xuất Excel ba trang, lọc nhật ký theo tài khoản, ngày và thao tác. Giới hạn truy cập nhật ký. [Biên bản kiểm thử](qa-018.md). |
 | [v0.19.0](https://github.com/lim289/ifs-kpi-management/commit/175698405b31f6aa1b09b2e90050c68b1e371af1) | Dùng chung trang đăng nhập cho mọi vai trò. Xác minh danh tính quản trị khi đặt mật khẩu lần đầu và thu hồi phiên cũ khi đổi mật khẩu. |
 | v0.20.0 | Nhớ tên, phiên 30 ngày tùy chọn, tiến độ đơn vị, thẻ KPI và thao tác nhanh. [Biên bản kiểm thử](qa-020.md). |
+| v0.21.0 | Tổng quan Viện, lọc nhanh, so sánh tháng/quý, trình chiếu và đối chiếu Excel. [Biên bản kiểm thử](qa-021.md). |
 
 Hai mốc v0.14.1 và v0.16.0 được đối chiếu từ lịch sử triển khai, không có commit phát hành riêng tương ứng trên nhánh công khai.
 
@@ -80,14 +81,18 @@ Thực hiện lần lượt từ v0.20.0 đến v1.0.0. Các ô trống là vi�
 
 ## v0.21.0 — Tổng quan Viện và chế độ họp
 
-- [ ] Đặt tổng toàn Viện trên cùng. Hiện sáu đơn vị trong bảng gọn với ba cột Đơn vị, Đạt/Tổng, Tỷ lệ. Thêm thanh tiến độ, số cụ thể và nhãn chữ, tránh chỉ dựa vào màu.
-- [ ] Sắp xếp theo tỷ lệ, chạm để mở chi tiết, quay lại giữ bộ lọc. Cho lọc chưa cập nhật, thiếu minh chứng và cần bổ sung. Hiện ngày cập nhật gần nhất và số KPI mới đạt trong tháng.
-- [ ] So sánh tháng/quý từ báo cáo lũy kế cuối từng kỳ theo giờ Việt Nam. Phân biệt số mới đạt trong kỳ với chênh lệch ròng cuối kỳ. Nếu thiếu lịch sử để tái hiện trạng thái cũ, ghi rõ giới hạn.
-- [ ] Chế độ họp toàn màn hình với chữ lớn, tổng toàn Viện, biểu đồ sáu đơn vị, mốc thời gian và nút thoát. Ẩn thông tin tài khoản, thông báo cá nhân và nội dung tệp khi trình chiếu.
+- [x] Đặt tổng toàn Viện trên cùng. Hiện sáu đơn vị trong bảng gọn với ba cột Đơn vị, Đạt/Tổng, Tỷ lệ. Thêm thanh tiến độ, số cụ thể và nhãn chữ, tránh chỉ dựa vào màu.
+- [x] Sắp xếp theo tỷ lệ, chạm để mở chi tiết, quay lại giữ bộ lọc. Cho lọc chưa cập nhật, thiếu minh chứng và cần bổ sung. Hiện ngày cập nhật gần nhất và số KPI mới đạt trong tháng.
+- [x] So sánh tháng/quý từ báo cáo lũy kế cuối từng kỳ theo giờ Việt Nam. Phân biệt số mới đạt trong kỳ với chênh lệch ròng cuối kỳ. Nếu thiếu lịch sử để tái hiện trạng thái cũ, ghi rõ giới hạn.
+- [x] Chế độ họp toàn màn hình với chữ lớn, tổng toàn Viện, biểu đồ sáu đơn vị, mốc thời gian và nút thoát. Ẩn thông tin tài khoản, thông báo cá nhân và nội dung tệp khi trình chiếu.
 
 **Quy tắc đếm** — Tính số KPI đạt chia tổng KPI đang theo dõi trong năm. Dùng báo cáo lũy kế mới nhất, mỗi KPI chỉ tính một lần. Giữ quy tắc hiện có với yêu cầu bổ sung còn mở. Tách số đạt theo báo cáo khỏi xác nhận nghiệm thu. Gắn nhãn rõ khi xem tập đã lọc. Tổng toàn Viện lấy từ tổng tử số và tổng mẫu số, không lấy trung bình tỷ lệ các đơn vị.
 
 **Nghiệm thu** — Dữ liệu mẫu gồm 1/12 = 8,3%, 2/10 = 20% và toàn Viện 32/77 = 41,6%. Đối chiếu bảng, chi tiết, Excel và trình chiếu. Thử tìm tổng, đơn vị có tỷ lệ thấp nhất và mở danh sách cần bổ sung trong 10 giây.
+
+**[Kết quả v0.21.0](qa-021.md)** — Đã triển khai bốn mục. Qua 45/45 kiểm thử mã vận hành và 51/51 kiểm thử mã công khai. Đã đối chiếu trên Chrome với các khung 320, 390, 430 và 1.280 px.
+
+- [ ] Nghiệm thu trên iPhone, Android và máy chiếu thực. Đo lại mốc 10 giây với người dùng Viện, tách khỏi phép thử tự động.
 
 ## v0.22.0 — Minh chứng, thông báo và lịch sử
 

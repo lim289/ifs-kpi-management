@@ -117,3 +117,81 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #cc
 .login-panel #long-choice,.login-options label{flex-wrap:nowrap;line-height:1.4}
 .login-options input{flex-shrink:0}
 .progress-cell .pval strong{color:var(--ink)}
+
+/* Institute overview */
+.management21{display:flex;flex-direction:column}
+.management21 .demo-banner{order:5}
+.management21 .sync-strip{order:4}
+.management21 .card{margin-bottom:1rem}
+.board21,.rank21,.trend21,.meeting21{font-variant-numeric:tabular-nums}
+.total21{background:linear-gradient(115deg,#103f35,#155946);color:white;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2rem;align-items:center;padding:1.4rem 1.6rem}
+.total21 h1{font-size:1.1rem;color:#e2f6ec;letter-spacing:0;margin:0}
+.total21 p,.trend21 p,.rank21 p{font-size:.875rem;line-height:1.45}
+.total21 p{color:#d3ede3;margin:.6rem 0 0}
+.score21{display:flex;gap:.6rem;align-items:baseline;margin:.4rem 0 .75rem;flex-wrap:wrap}
+.score21 strong{font-size:clamp(2rem,4vw,3rem);letter-spacing:-.04em}
+.score21 b{margin-left:auto;color:#c0f5c8;font-size:1.6rem}
+.total21 .bar,.meeting21 .bar{background:#ffffff36}
+.total21 .bar i,.meeting21 .bar i{background:#8fe1ae}
+.delta21{display:grid;gap:.4rem}
+.delta21 span{font-size:.9rem;color:#cbe8db}
+.delta21 button{margin-top:.4rem;justify-content:center}
+.quick-grid{display:grid;grid-template-columns:repeat(3,1fr)}
+.quick21{background:white;border:none;color:var(--ink);font-size:.95rem;display:flex;gap:.55rem;padding:1rem;align-items:center;text-align:left}
+.quick21 strong{font-size:1.55rem;color:var(--nav)}
+.quick21+.quick21{border-left:1px solid var(--line)}
+.quick21 svg{margin-left:auto;flex-shrink:0}
+.grid21{display:grid;width:100%;grid-template-columns:minmax(0,1.6fr) minmax(80px,.55fr) minmax(88px,1fr);align-items:center;gap:1rem;text-align:left;padding:.75rem 1.4rem;color:var(--ink);font-size:1rem;background:white;border:0;border-bottom:1px solid var(--line)}
+.grid21>:nth-child(2){text-align:center}
+.grid21>:last-child{text-align:right}
+.grid21 strong{display:block;overflow-wrap:anywhere}
+.grid21 small{color:#536960;font-size:.8rem;display:block;margin-top:3px}
+.grid21 .bar{margin-top:5px;height:7px}
+.labels21{font-size:.875rem;font-weight:650;background:#f4f8f5;color:#456057}
+.quick21:hover,button.grid21:hover{background:#ecf7ef}
+.board-actions,.drill21{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:1rem 1.4rem}
+.drill21{padding:0;margin-bottom:1rem}
+.drill21 svg{transform:rotate(180deg)}
+.board-actions .btn:first-child{margin-right:auto}
+.rank21 select,.trend21 select{width:auto;min-height:44px;max-width:100%}
+.rank21 .card-head,.trend21 .card-head{flex-wrap:wrap;gap:.5rem}
+.period-grid{display:grid;grid-template-columns:1.25fr repeat(4,1fr);font-size:.95rem}
+.period-grid>*{padding:.7rem .5rem;border-bottom:1px solid var(--line);text-align:center}
+.period-grid strong{background:#f4f8f5}
+.trend21>p{padding:0 1rem;color:#496355}
+.meeting21{display:flex;flex-direction:column;justify-content:center;gap:clamp(.5rem,1.7vh,1.8rem);background:#103b32;color:#fff;min-height:100dvh;padding:3vh 5vw;font-size:clamp(1rem,1.65vw,2.6rem)}
+#app:fullscreen{overflow:auto;background:#103b32}
+body:has(.meeting21) :is(#toast,#network-status,#overlay){display:none!important}
+.meeting21 h1{font-size:1.35em;letter-spacing:0;color:white;margin:0}
+.meeting21 p{margin:.35rem 0;color:#c6e5d8;font-size:.8em}
+.meeting21 header,.big21{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem}
+.big21{font-size:1.85em;color:#a6edbf;border-bottom:1px solid #ffffff40;padding-bottom:.55em}
+.slide-row{display:grid;grid-template-columns:2fr 2fr .65fr .7fr;gap:1em;align-items:center}
+.slide-row .bar{height:.8em}
+.slide-row span,.slide-row b{text-align:right}
+@media(max-width:780px){
+ .total21{grid-template-columns:1fr;padding:1rem;gap:.65rem}
+ .score21{gap:.35rem;font-size:.88rem}
+ .score21 b{font-size:1.25rem}
+ .total21 p{font-size:.8rem}
+ .delta21{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.85rem;gap:.25rem}
+ .delta21 button{width:100%;margin:.15rem 0 0;min-height:44px}
+ .quick21{flex-direction:column;padding:.65rem .18rem;text-align:center;font-size:.83rem;gap:.15rem;min-width:0}
+ .quick21 svg{display:none}
+ .quick21 strong{font-size:1.25rem}
+ .rank21 .card-head p{font-size:.81rem}
+ .rank21 .card-head,.trend21 .card-head,.board-actions{padding:.8rem}
+ .grid21{padding:.7rem .65rem;gap:.35rem;grid-template-columns:minmax(0,1fr) 4.4rem 3.9rem;font-size:.89rem}
+ .grid21 small{font-size:.76rem}
+ .labels21{font-size:.8rem}
+ .period-grid{font-size:.83rem;grid-template-columns:1.35fr repeat(4,1fr)}
+ .period-grid>*{padding:.6rem .12rem;overflow-wrap:anywhere}
+ .slide-row{grid-template-columns:minmax(0,1fr) 3.4rem 3.8rem;gap:.35rem}
+ .slide-row .bar{grid-row:2;grid-column:1/-1;height:.45rem}
+ .slide-row strong{overflow-wrap:anywhere}
+ .big21{font-size:1.35rem}
+ .meeting21{gap:.8rem}
+}
+
+.low21{display:block;padding:.7rem 1rem;min-height:44px;text-align:left;background:#f3f8f4;color:#284e43;border:0;border-top:1px solid var(--line);width:100%;font-size:.9rem;line-height:1.45;overflow-wrap:anywhere}
+button.low21:hover{text-decoration:underline}

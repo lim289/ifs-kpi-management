@@ -67,7 +67,8 @@ test('server authorization, immutable real data, accounts, cross-unit access, lo
  assert.equal((await mut(cl,'report',report(k.id))).status,200);
  assert.equal((await call('/api/state',cl)).data.reviews[0].status,'responded');
  assert.equal((await mut(dev,'resolve',{kpiId:k.id,id:review.id})).status,200);
- assert.equal((await call('/api/state',cl)).data.reviews.find(r=>r.id===review.id).status,'resolved');
+ const closed=(await call('/api/state',cl)).data.reviews.find(r=>r.id===review.id);
+ assert.equal(closed.status,'resolved');assert(Number.isFinite(Date.parse(closed.resolvedAt)));assert(!('resolvedBy' in closed));
  assert.equal((await mut(dev,'lock-year',{year:2027})).status,200);
  assert.equal((await mut(cl,'report',report(k.id))).status,409);
  assert.equal((await mut(dev,'review',{...review,id:crypto.randomUUID()})).status,409);

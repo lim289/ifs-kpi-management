@@ -103,3 +103,46 @@ export function parseTargetCsv(text,year){
  });
 }
 export function targetTemplate(items){return encodeCsv([['Nam','MaKPI','TieuChi','MucTieu','Nhan'],...items.flatMap(k=>k.metrics.map((m,i)=>[k.year,k.code,i+1,m.target??'',m.label]))]);}
+
+// A KPI is counted once. Missing evidence is an independent follow-up flag.
+export function noEvidence(s,k){
+ return !!latest(s,k)&&!s.reports.some(r=>r.kpiId===k.id&&r.files?.length);
+}
+export function tally(s,items){
+ const counts=stats(s,items);
+ const ids=new Set(items.map(k=>k.id));
+ const last=s.reports.reduce((v,r)=>ids.has(r.kpiId)&&r.createdAt>v?r.createdAt:v,'');
+ return {...counts,total:items.length,pct:items.length?Math.round(1000*counts.done/items.length)/10:null,
+  missing:items.filter(k=>noEvidence(s,k)).length,last};
+}
+export function byUnit(s,items,asc=false){
+ return s.units.map(unit=>({unit,...tally(s,items.filter(k=>k.unitId===unit.id))}))
+  .sort((a,b)=>!a.total||!b.total?b.total-a.total:(asc?1:-1)*(a.done/a.total-b.done/b.total));
+}
+// Half-open intervals in Vietnam time. Use server submission order, never add revisions.
+export function periodSeries(s,items,year,step=1,now=Date.now()){
+ if(![1,3].includes(step))throw Error('Kỳ không hợp lệ');
+ const boundary=m=>Date.UTC(year,m,1,-7);
+ const keys=new Map(items.map(k=>[k.id,k]));
+ const reports=s.reports.filter(r=>keys.has(r.kpiId));
+ const requests=s.reviews.filter(r=>keys.has(r.kpiId)&&r.type==='request');
+ const incomplete=reports.some(r=>!Number.isFinite(Date.parse(r.createdAt)))||
+  requests.some(r=>!Number.isFinite(Date.parse(r.createdAt))||r.status==='resolved'&&!Number.isFinite(Date.parse(r.resolvedAt)));
+ function snapshot(end){
+  const last=new Map(),done=new Set();
+  for(const r of reports)if(Date.parse(r.createdAt)<end)last.set(r.kpiId,r);
+  for(const [id,r] of last)if(keys.get(id).metrics.every((m,i)=>attained(m,r.values[i])))done.add(id);
+  for(const r of requests)if(Date.parse(r.createdAt)<end&&!(r.status==='resolved'&&Date.parse(r.resolvedAt)<end))done.delete(r.kpiId);
+  return done;
+ }
+ let previous=snapshot(boundary(0));
+ const rows=[];
+ for(let m=0;m<12&&boundary(m)<=now;m+=step){
+  const end=boundary(m+step),current=snapshot(Math.min(end,now+1));
+  const gained=[...current].filter(id=>!previous.has(id)).length;
+  rows.push({label:(step===1?'Tháng ':'Quý ')+(m/step+1),partial:end>now,
+   before:previous.size,done:current.size,gained,net:current.size-previous.size});
+  previous=current;
+ }
+ return {rows,incomplete};
+}

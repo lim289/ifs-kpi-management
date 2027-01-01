@@ -90,7 +90,7 @@ async function state(env,a){
  ]);
  const [units,years,kpis,reports,files,reviews,accounts,audit,meta,dc]=q.map(x=>x.results);
  const fileMap=new Map;for(const f of files){if(!fileMap.has(f.report_id))fileMap.set(f.report_id,[]);fileMap.get(f.report_id).push({id:f.id,name:f.name,size:f.size,type:f.mime});}
- return {actor:mapAccount(a),units:units.map(x=>dbparse(x.data)),years:Object.fromEntries(years.map(y=>[y.year,{locked:!!y.locked}])),kpis:kpis.map(kpiMap),reports:reports.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,metrics:dbparse(r.metrics),values:dbparse(r.vals),notes:r.notes,date:r.report_date,createdAt:r.created_at,files:fileMap.get(r.id)||[]})),reviews:reviews.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,type:r.type,message:r.message,status:r.status,createdAt:r.created_at})),accounts:accounts.map(mapAccount),audit:audit.reverse().map(r=>({id:r.id,actor:r.actor_label,action:r.action,detail:r.detail,createdAt:r.created_at})),rev:meta[0].rev,drive:{connected:!!dc[0]?.google_email,configured:!!dc.length,...(a.role==='owner'?{expectedEmail:expectedDrive(env),callbackUrl:siteOrigin(env)+'/api/drive/callback',email:dc[0]?.google_email||null,connectedAt:dc[0]?.connected_at||null,rootId:dc[0]?.root_id||null}:{} )}};
+ return {asOf:iso(),actor:mapAccount(a),units:units.map(x=>dbparse(x.data)),years:Object.fromEntries(years.map(y=>[y.year,{locked:!!y.locked}])),kpis:kpis.map(kpiMap),reports:reports.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,metrics:dbparse(r.metrics),values:dbparse(r.vals),notes:r.notes,date:r.report_date,createdAt:r.created_at,files:fileMap.get(r.id)||[]})),reviews:reviews.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,type:r.type,message:r.message,status:r.status,resolvedAt:r.resolved_at,createdAt:r.created_at})),accounts:accounts.map(mapAccount),audit:audit.reverse().map(r=>({id:r.id,actor:r.actor_label,action:r.action,detail:r.detail,createdAt:r.created_at})),rev:meta[0].rev,drive:{connected:!!dc[0]?.google_email,configured:!!dc.length,...(a.role==='owner'?{expectedEmail:expectedDrive(env),callbackUrl:siteOrigin(env)+'/api/drive/callback',email:dc[0]?.google_email||null,connectedAt:dc[0]?.connected_at||null,rootId:dc[0]?.root_id||null}:{} )}};
 }
 async function writableKpi(env,id,a,role){
  assert(validId(id),400,'Mã KPI không hợp lệ');
@@ -700,7 +700,7 @@ async function api(req,env,catalog){
  const a=local||await getActor(env,who);
  const tabActor=req.headers.get('X-IFS-Actor');if(tabActor!==null)assert(tabActor===a.id,409,'Phiên đăng nhập đã đổi ở tab khác. Tải lại trang.');
  if(path==='/api/state'&&req.method==='GET')return json(await state(env,a));
- if(path==='/api/revision'&&req.method==='GET')return json({revision:(await getMeta(env)).rev,actorId:a.id});
+ if(path==='/api/revision'&&req.method==='GET')return json({revision:(await getMeta(env)).rev,actorId:a.id,asOf:iso()});
  const mutation=path==='/api/mutate'&&req.method==='POST'?await input(req):null;
  if(mutation){
   const d=mutation;

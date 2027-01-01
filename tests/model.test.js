@@ -34,3 +34,23 @@ test('CSV target template round trip, strict year and formula rejection',()=>{
  assert.throws(()=>M.parseTargetCsv(csv,2027));assert.throws(()=>M.parseTargetCsv('Nam,MaKPI,TieuChi,MucTieu,Nhan\n2028,CL-01,1,=1+1,Test',2028));
  assert.deepEqual(M.parseTargetCsv('Nam;MaKPI;TieuChi;MucTieu;Nhan\n2028;CL-01;1;1.5;"Tiêu chí; Việt Nam"',2028),[{code:'CL-01',index:1,target:1.5,label:'Tiêu chí; Việt Nam'}]);
 });
+
+test('v0.21 Vietnam midnight, revisions, gains vs net, open requests and quarter close',()=>{
+ const items=['a','b','c'].map(id=>({id,metrics:[{target:1,op:'gte'}]}));
+ const add=(kpiId,createdAt,value)=>({kpiId,createdAt,values:[value],date:'2027-01-01'});
+ const s={reviews:[],reports:[
+  add('a','2027-01-31T16:59:59.999Z',1),
+  add('a','2027-01-31T17:00:00.000Z',0),
+  add('b','2027-01-31T17:00:00.000Z',1),
+  add('b','2027-02-01T00:01:00.000Z',8),
+  add('c','2027-02-28T17:00:00.000Z',1)
+ ]};
+ const now=Date.parse('2027-04-12T00:00:00Z');
+ const months=()=>M.periodSeries(s,items,2027,1,now);
+ assert.deepEqual(months().rows.map(r=>[r.done,r.gained,r.net]),[[1,1,1],[1,1,0],[2,1,1],[2,0,0]]);
+ s.reviews.push({type:'request',kpiId:'b',createdAt:'2027-03-30T00:00:00Z',resolvedAt:'2027-03-31T17:00:00Z',status:'resolved'});
+ assert.deepEqual(M.periodSeries(s,items,2027,3,now).rows.map(r=>[r.done,r.gained,r.net,r.partial]),[[1,1,1,false],[2,1,1,true]]);
+ s.reviews[0].status='responded';assert.equal(months().rows.at(-1).done,1);
+ s.reviews[0].status='resolved';delete s.reviews[0].resolvedAt;assert(months().incomplete);
+ assert.equal(M.periodSeries(s,items,2028,1,now).rows.length,0);assert.equal(M.tally(s,[]).pct,null);
+});
