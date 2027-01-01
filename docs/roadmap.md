@@ -10,7 +10,7 @@ Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn v�
 
 ## Ưu tiên trước v0.22.0 — Khôi phục IFS KPI và chuyển sang Cloudflare độc lập
 
-**Đang ở bước 1.** Mục tiêu là giữ địa chỉ truy cập hiện tại nếu khả thi và vận hành được khi không còn quyền truy cập ChatGPT, workspace hoặc thuê bao Plus. GitHub lưu mã nguồn. Cloudflare Workers phục vụ giao diện và API, D1 lưu dữ liệu nghiệp vụ, Google Drive TUAF lưu minh chứng. Duy trì gói miễn phí và kiểm tra hạn mức thực tế trước khi chuyển.
+**Bước 1 đang chờ xác minh quyền và khóa gốc. Đã thử một phần bước 2 trên máy ngày 01/01/2027.** Mục tiêu là giữ địa chỉ truy cập hiện tại nếu khả thi và vận hành được khi không còn quyền truy cập ChatGPT, workspace hoặc thuê bao Plus. GitHub lưu mã nguồn. Cloudflare Workers phục vụ giao diện và API, D1 lưu dữ liệu nghiệp vụ, Google Drive TUAF lưu minh chứng. Duy trì gói miễn phí và kiểm tra hạn mức thực tế trước khi chuyển.
 
 ### 1. Xác định nguồn dữ liệu có thể phục hồi
 
@@ -19,7 +19,12 @@ Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn v�
 - [ ] **Việc tiếp theo** — Owner kiểm tra khả năng lấy lại quyền truy cập workspace cũ, D1 và khóa gốc trong kho bí mật được phép sử dụng. Nếu vào được, xuất bản sao mới nhất trước khi chuyển. Giữ nguyên nguồn cũ và các bản sao hiện có.
 - [ ] Lập bảng đối chiếu riêng theo thời điểm sao lưu, phiên bản dữ liệu, danh tính Owner, danh mục, tài khoản, báo cáo, nhật ký và tệp. Xác định mọi thay đổi sau mốc sao lưu. Không gửi khóa qua chat hoặc đưa dữ liệu thật, đường dẫn nội bộ hay bản sao lên GitHub.
 
+Chưa xác định được nơi lưu `DRIVE_TOKEN_KEY` và `LOCAL_AUTH_KEY` gốc. Chưa giải mã ba bản sao hoặc xác minh danh tính Owner gốc.
+
 ### 2. Dựng môi trường độc lập để thử
+
+- [x] Chuẩn bị hai bản Worker độc lập để thử và phục hồi cùng công cụ kiểm kê ngoại tuyến trong [PR nháp #1](https://github.com/lim289/ifs-kpi-management/pull/1). Chưa gộp mã hoặc triển khai lên Cloudflare.
+- [x] Đạt 52/52 kiểm thử cục bộ với SQLite và Google mô phỏng. Đã xuất bản mã hóa và phục hồi 77 KPI mẫu của 6 đơn vị vào cơ sở dữ liệu trống, kiểm tra từ chối khóa sai và chặn ghi đè. Xem [kết quả và hướng dẫn chạy thử](https://github.com/lim289/ifs-kpi-management/blob/427bc96bc0e3dffb46f7457932959bd18fa91aee/cloudflare/standalone/README.md). Các mục dưới đây cần kiểm tra trên hạ tầng thật.
 
 - [ ] Tách Worker thử và D1 trống khỏi cổng hiện tại. Dùng mã v0.21.0, đóng gói giao diện và backend, gắn D1 với tên `DB`, áp dụng migration trong `drizzle/`. Kiểm tra cấu hình triển khai không còn gọi Site cũ. Chặn khởi tạo bằng danh mục giả lập trên môi trường phục hồi.
 - [ ] Thiết lập xác thực và khôi phục quyền Owner độc lập với ChatGPT. Kiểm tra ánh xạ đúng Owner gốc trước khi nhập dữ liệu. Giữ quyền Dev, Viện và đơn vị. Xác minh quyền ở máy chủ và thu hồi phiên cũ.
