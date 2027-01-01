@@ -1,3 +1,7 @@
+/upload/
+/IFS-private/
+/IFS_KPI_*.zip
+/IFS_KPI_*.html
 .env
 .env.*
 !.env.example
