@@ -41,7 +41,8 @@ Chưa xác định được nơi lưu `DRIVE_TOKEN_KEY` và `LOCAL_AUTH_KEY` g�
 
 - [x] 01/01/2027, Codex đã thử nhập từ Excel qua API cục bộ trên SQLite, khởi tạo lại không nhân đôi và đọc lại đủ 77 KPI, 6 đơn vị. Đã tạo bản xem nội bộ ngoại tuyến. Không nhập dữ liệu vào QA công khai.
 - [x] 02/01/2027: lập bảng đối chiếu nội bộ 77 KPI, 88 tiêu chí, đơn vị tính, dấu so sánh, cách tính, kỳ đo và minh chứng. Giữ ngưỡng theo nguồn. Kiểm tra schema đạt 77/77. Không công khai nội dung dữ liệu.
-- [ ] Chốt phương pháp đo 12 KPI đang chờ xác nhận, đặc biệt ngưỡng công bố khoa học, KPI định tính, checklist an toàn và tuyển sinh theo từng giảng viên. Sau khi xác nhận, cập nhật danh mục riêng và thử các công thức, kể cả trường hợp không có dữ liệu, mẫu số bằng 0 và đúng bằng ngưỡng.
+- [x] 02/01/2027, Owner chốt tiêu chí không có ngưỡng số rõ ràng dùng Đạt/Không đạt. Bản danh mục riêng có 8 tiêu chí dạng trạng thái và 80 tiêu chí theo ngưỡng số. Không gán kết quả khi chưa có báo cáo. Cập nhật hiển thị và xuất dữ liệu trên PR nháp #1; 54/54 kiểm thử cục bộ đạt.
+- [ ] Còn 5 KPI cần chốt cách đo chi tiết về an toàn và tuyển sinh theo từng giảng viên. Ngưỡng theo Excel giữ nguyên. Kiểm tra thêm mẫu số bằng 0 và các giá trị đúng bằng ngưỡng khi triển khai.
 - [ ] Đối chiếu năm trong tiêu đề, số thứ tự khuyết, mã mới và bộ tiêu chí đã chốt trước khi tính kết quả. Hai chỉ tiêu chưa có ngưỡng. Chưa phục hồi tài khoản, báo cáo, lịch sử và liên kết minh chứng.
 
 - [ ] Ưu tiên bản xuất từ D1 gốc đã xác minh. Nếu không truy cập được D1, kiểm tra bản `.ifsbak` mới nhất theo [quy trình phục hồi](backup-recovery.md). Xác nhận đúng Owner và khóa gốc. Chỉ phục hồi vào D1 trống, chưa khởi tạo dữ liệu. Nếu bản mới lỗi, kiểm tra bản trước và ghi rõ khoảng dữ liệu thiếu.
