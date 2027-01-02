@@ -10,7 +10,7 @@ test('client export produces 77 active rows, honors filters and file permissions
  const state=M.initial(catalog,false),actor=state.accounts.find(a=>a.role==='unit');
  let result;
  const ctx={s:state,actor,M,Blob,year:2027,page:'dashboard',unitFilter:'',query:'',statusFilter:'',download:b=>result=b};
- const code=src.split('\n').filter(x=>/^(const (unit|num|allItems)=|function (filtered|exportReport|fmtTarget)\()/.test(x)).join('\n');
+ const code=src.split('\n').filter(x=>/^(const (unit|num|allItems)=|function (filtered|exportReport|fmtTarget|metricValue)\()/.test(x)).join('\n');
  vm.runInNewContext(code+'\nexportReport()',ctx);
  const csv=Buffer.from(await result.arrayBuffer()).toString('utf8');
  assert(csv.startsWith('\uFEFF'));assert.equal(csv.split('\r\n').length,78);assert(csv.includes('Giới hạn quyền xem'));
@@ -106,14 +106,14 @@ test('v0.20 name recall is optional, can be erased and handles disabled browser 
 test('v0.20 progress distinguishes unknowns, limits, milestones, mixed criteria and missing files',()=>{
  const s=M.initial(catalog,false),actor={role:'unit',unitId:'CL',id:'qa'};
  const ctx={M,s,actor,unit:()=>({short:'Test'}),icon:()=>'',esc:String,num:String,pill:x=>x,bar:()=>'',year:2027};
- vm.runInNewContext(src.slice(src.indexOf('function fmtTarget'),src.indexOf('const view21=')),ctx);
+ vm.runInNewContext(src.slice(src.indexOf('function metricValue'),src.indexOf('const view21=')),ctx);
  const m={kind:'count',target:5,op:'gte',unit:'bài',label:'A'};
  const fmt=(op,v,target=5)=>ctx.metricLine({...m,op,target},v);
  assert.equal(fmt('gte',3),'3/5 bài · Còn 2 bài');
  assert.match(fmt('gte',6),/Vượt 1/);assert.match(fmt('gt',5),/Chưa đạt/);
  assert.match(fmt('lt',6),/giảm hơn 1/);assert.match(fmt('lte',5),/Đạt/);
  assert.match(fmt('eq',0,0),/Đạt/);assert.match(fmt('gte',2,null),/Chưa định lượng/);
- assert.equal(ctx.metricLine({...m,kind:'milestone',target:1},1),'Đã đạt mốc');
+ assert.equal(ctx.metricLine({...m,kind:'milestone',target:1},1),'Đạt');
  const k={id:'k',metrics:[m,{...m,target:null}],year:2027,unitId:'CL',active:true};
  const report={kpiId:'k',values:[5,3],files:[],createdAt:'2027-01-01T12:00Z'};s.reports.push(report);
  assert.match(ctx.progress(k),/1\/2 tiêu chí/);assert.doesNotMatch(ctx.progress(k),/%/);
@@ -157,4 +157,20 @@ test('v0.21 institute, filtered list, Excel and meeting agree; no personal field
  assert.equal(app.innerHTML.split('class="slide-row"').length,7);
  assert.doesNotMatch(app.innerHTML,/private|Đăng xuất|sidebar|file-chip|Demo Private|account-info|Yêu cầu bổ sung \(/i);
  run('exitMeeting()');assert.match(app.innerHTML,/Chế độ họp/);
+});
+
+test('qualitative criteria show words and keep missing separate from failure',async()=>{
+ const m={label:'Milestone',kind:'milestone',op:'eq',target:1,unit:'mốc'};
+ const code=src.split('\n').filter(x=>/^(const num=|function (fmtTarget|metricValue)\()/.test(x)).join('\n');
+ const ctx={M,m};
+ assert.deepEqual(Array.from(vm.runInNewContext(code+'\n[fmtTarget(m),metricValue(m,null),metricValue(m,0),metricValue(m,1)]',ctx)),['Đạt','Chưa cập nhật','Không đạt','Đạt']);
+ const state=M.initial(catalog,false),actor=state.accounts[0],k=state.kpis[0];
+ k.metrics=[m];
+ M.addReport(state,actor,k,[0],'test',[],'2027-01-01');
+ let result;
+ const csvCtx={s:state,actor,M,Blob,year:2027,page:'dashboard',unitFilter:'',query:'',statusFilter:'',download:b=>result=b};
+ const exportCode=src.split('\n').filter(x=>/^(const (unit|num|allItems)=|function (filtered|exportReport|fmtTarget|metricValue)\()/.test(x)).join('\n');
+ vm.runInNewContext(exportCode+'\nexportReport()',csvCtx);
+ const csv=await result.text();assert(csv.includes('Milestone: Đạt'));assert(csv.includes('Milestone: Không đạt'));
+ assert(!csv.includes('Milestone: 0'));
 });

@@ -1,4 +1,8 @@
-# KPI Management Platform — v0.17.0 (source demo)
+# IFS KPI — v0.21.0
+
+**01/01/2027** · [Bản xem chỉ dùng dữ liệu mẫu](https://ifs-kpi-qa.hieuquyen289.workers.dev/) · [Tiến độ khôi phục](docs/roadmap.md#khoi-phuc) · [Hướng dẫn Cloudflare](cloudflare/standalone/README.md). Chưa mở nhập liệu.
+
+## Hệ thống cũ trên Sites
 Bản mã nguồn minh họa hệ thống KPI theo năm. Worker ESM, Cloudflare D1, xác thực Owner qua Sites và các tài khoản tên đăng nhập qua hệ thống, phân quyền máy chủ. Không dùng localStorage làm cơ sở dữ liệu.
 ## Build & test
 Node.js 24+ (tests sử dụng SQLite tích hợp). `npm test` và `npm run build`. Build tạo dist/server/index.js; catalog là nội dung server-only, không có endpoint công khai. `web/catalog.private.json` trong bản xuất này chỉ chứa 77 KPI giả lập; thay bằng bộ KPI được phép dùng khi triển khai.

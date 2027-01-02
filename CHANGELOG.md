@@ -1,3 +1,9 @@
+## 01/01/2027 · Bản xem Cloudflare
+- Thêm bản chỉ xem với dữ liệu minh họa cố định. Chặn các phương thức ngoài GET và tách khỏi API nghiệp vụ. Kiểm tra 53/53 bài cục bộ, tổng quan và trình chiếu trên web.
+
+## Chưa phát hành — Cloudflare độc lập
+- Tách bản QA và phục hồi, thêm xác thực Google cho Owner và kiểm kê ngoại tuyến. Xem [kết quả cục bộ](cloudflare/standalone/README.md).
+
 # v0.6.0 — 2026-12-30
 - Tên đăng nhập 3–100 ký tự có @ và dấu chấm, không yêu cầu email.
 - Đồng bộ online định kỳ, bảo toàn biểu mẫu, chặn báo cáo dựa trên kết quả đã cũ.

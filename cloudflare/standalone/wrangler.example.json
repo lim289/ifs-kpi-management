@@ -1,0 +1,9 @@
+{
+ "name":"ifs-kpi-qa",
+ "main":"../../dist/qa/index.js",
+ "compatibility_date":"2026-12-31",
+ "workers_dev":true,
+ "preview_urls":false,
+ "vars":{"IFS_MODE":"qa","SITE_ORIGIN":"https://replace.invalid"},
+ "d1_databases":[{"binding":"DB","database_name":"ifs-kpi-qa","database_id":"REPLACE","migrations_dir":"../../dist/qa/migrations"}]
+}
