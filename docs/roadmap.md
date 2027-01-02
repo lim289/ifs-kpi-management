@@ -42,8 +42,10 @@ Chưa xác định được nơi lưu `DRIVE_TOKEN_KEY` và `LOCAL_AUTH_KEY` g�
 - [x] 01/01/2027, Codex đã thử nhập từ Excel qua API cục bộ trên SQLite, khởi tạo lại không nhân đôi và đọc lại đủ 77 KPI, 6 đơn vị. Đã tạo bản xem nội bộ ngoại tuyến. Không nhập dữ liệu vào QA công khai.
 - [x] 02/01/2027: lập bảng đối chiếu nội bộ 77 KPI, 88 tiêu chí, đơn vị tính, dấu so sánh, cách tính, kỳ đo và minh chứng. Giữ ngưỡng theo nguồn. Kiểm tra schema đạt 77/77. Không công khai nội dung dữ liệu.
 - [x] 02/01/2027, Owner chốt tiêu chí không có ngưỡng số rõ ràng dùng Đạt/Không đạt. Bản danh mục riêng có 8 tiêu chí dạng trạng thái và 80 tiêu chí theo ngưỡng số. Không gán kết quả khi chưa có báo cáo. Cập nhật hiển thị và xuất dữ liệu trên PR nháp #1; 54/54 kiểm thử cục bộ đạt.
-- [ ] Còn 5 KPI cần chốt cách đo chi tiết về an toàn và tuyển sinh theo từng giảng viên. Ngưỡng theo Excel giữ nguyên. Kiểm tra thêm mẫu số bằng 0 và các giá trị đúng bằng ngưỡng khi triển khai.
-- [ ] Đối chiếu năm trong tiêu đề, số thứ tự khuyết, mã mới và bộ tiêu chí đã chốt trước khi tính kết quả. Hai chỉ tiêu chưa có ngưỡng. Chưa phục hồi tài khoản, báo cáo, lịch sử và liên kết minh chứng.
+- [x] 02/01/2027, chốt 5 KPI còn lại theo Đạt/Không đạt. Tổng cộng 75 tiêu chí số và 13 tiêu chí trạng thái. Giữ nguyên nội dung yêu cầu, phân biệt chưa báo cáo với không đạt.
+- [x] Bản nội bộ đã kiểm tra phân quyền bốn vai trò và giới hạn tài khoản Viện. 56/56 kiểm thử cục bộ đạt, gồm thay đổi danh mục và diễn tập phục hồi. Mã mới được giữ riêng, chưa phát hành.
+- [ ] Hoàn tất xác thực và nghiệm thu trực tuyến, thử thao tác ở từng vai trò trước khi mở ghi.
+- [ ] Đối chiếu năm trong tiêu đề, số thứ tự khuyết, mã mới và bộ tiêu chí đã chốt trước khi tính kết quả. Chưa phục hồi tài khoản, báo cáo, lịch sử và liên kết minh chứng.
 
 - [ ] Ưu tiên bản xuất từ D1 gốc đã xác minh. Nếu không truy cập được D1, kiểm tra bản `.ifsbak` mới nhất theo [quy trình phục hồi](backup-recovery.md). Xác nhận đúng Owner và khóa gốc. Chỉ phục hồi vào D1 trống, chưa khởi tạo dữ liệu. Nếu bản mới lỗi, kiểm tra bản trước và ghi rõ khoảng dữ liệu thiếu.
 - [ ] Nếu thiếu khóa giải mã, dừng nhánh phục hồi bản mã hóa. Tìm bản xuất độc lập hoặc bộ KPI chính thức đã được Viện xác nhận. Liệt kê phần có thể dựng lại và phần chưa thể lấy lại, kể cả lịch sử và tài khoản. Chỉ dựng lại sau khi Owner duyệt phạm vi.
