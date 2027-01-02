@@ -1,5 +1,18 @@
 # Kế hoạch phát triển IFS KPI
 
+## Bản chạy độc lập · 02/01/2027
+
+- [x] Tách dịch vụ web khỏi workspace cũ. Đã kiểm tra trang đăng nhập, tổng quan, danh mục, hộp thoại cấp tài khoản, nhật ký trong ngày và đăng xuất trên máy tính.
+- [x] Owner, Dev, Viện và Đơn vị dùng tài khoản nội bộ. Khi dùng bản web, mã truy cập riêng được thay mới khi cấp lại mật khẩu. Viện được quản lý danh mục, không quản lý tài khoản hoặc nhật ký hệ thống.
+- [x] Kiểm thử bốn vai trò, lưu báo cáo, nhận xét, đọc lại minh chứng và phục hồi bản sao thử trên SQLite độc lập bằng `node scripts/check-cloud.mjs` sau khi dựng bản riêng.
+- [x] Bật lưu minh chứng trong cơ sở dữ liệu và kiểm tra điểm phục hồi D1 Time Travel. Cửa sổ khôi phục tại thời điểm kiểm tra là 7 ngày.
+- [ ] Kiểm thử điện thoại do người dùng phụ trách. Cần thử tệp thật của đơn vị, giám sát dung lượng và rà soát nhu cầu lưu bản sao dài hạn ngoài D1.
+- [ ] Dữ liệu lịch sử của hệ thống trước chưa được phục hồi. Danh mục mới bắt đầu với kết quả trống.
+
+Mã công khai không chứa danh mục nội bộ, cấu hình riêng, bản dựng triển khai, mã truy cập hay bản sao dữ liệu. Không triển khai gói từ bộ dữ liệu thử vào hệ thống thật.
+
+## Các mốc trước khi chuyển dịch vụ
+
 **01/01/2027 · Mã nguồn v0.21.0 · Ưu tiên khôi phục dữ liệu và chuyển sang Cloudflare độc lập**
 
 Mục tiêu là giúp Viện nắm tiến độ toàn Viện và từng đơn vị trong 10 giây trên điện thoại. Người cập nhật cần thấy ngay KPI còn thiếu gì và mở được biểu mẫu từ chính dòng đó.

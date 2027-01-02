@@ -24,10 +24,12 @@ export function assess(s,k){
  return {report,percent,status:unmetRequest(s,k)?'need':!report?'none':complete?'done':'work',complete};
 }
 export const isAdmin=a=>['owner','dev'].includes(a.role);
-export const canSee=(a,k)=>!!a&&!!k&&(isAdmin(a)||k.active)&&['owner','dev','institute','unit'].includes(a.role);
+export const canManageCatalog=a=>isAdmin(a)||a.role==='institute';
+export const canSee=(a,k)=>!!a&&!!k&&(canManageCatalog(a)||k.active)&&['owner','dev','institute','unit'].includes(a.role);
 export const canSeeEvidence=(a,k)=>canSee(a,k)&&!a.previewOnly&&(a.role!=='unit'||a.unitId===k.unitId);
-export const canReport=(a,k,s)=>canSeeEvidence(a,k)&&k.active&&!s.years[k.year]?.locked;
-export const canReview=(a,k,s)=>isAdmin(a)&&k.active&&!s.years[k.year]?.locked;
+export const canReport=(a,k,s)=>canSeeEvidence(a,k)&&a.role!=='dev'&&k.active&&!s.years[k.year]?.locked;
+export const canReview=(a,k,s)=>!!a&&!a.previewOnly&&(isAdmin(a)||a.role==='institute')&&k.active&&!s.years[k.year]?.locked;
+export const canComment=(a,k,s)=>canReview(a,k,s)||(a?.role==='unit'&&canReport(a,k,s));
 export const stats=(s,items)=>items.reduce((acc,k)=>(acc[assess(s,k).status]++,acc),{done:0,work:0,none:0,need:0});
 export function validateValues(k,values){
  if(values.length!==k.metrics.length)throw Error('Sai số lượng chỉ tiêu');
@@ -46,7 +48,7 @@ export function addReport(s,a,k,values,notes,files,date){
  audit(s,a,'Cập nhật KPI',k.code+' • '+k.year);return report;
 }
 export function addReview(s,a,k,type,message){
- if(!canReview(a,k,s)||!['comment','request'].includes(type)||!message.trim())throw Error('Không thể gửi nhận xét');
+ if(!(type==='comment'?canComment(a,k,s):canReview(a,k,s))||!['comment','request'].includes(type)||!message.trim())throw Error('Không thể gửi nhận xét');
  s.reviews.push({id:uid(),kpiId:k.id,type,message:message.trim(),status:type==='request'?'open':'posted',actor:a.name,createdAt:new Date().toISOString()});
  audit(s,a,type==='request'?'Yêu cầu bổ sung':'Nhận xét',k.code+' • '+k.year);
 }

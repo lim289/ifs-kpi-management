@@ -7,7 +7,7 @@ test('cumulative reports do not add: preserve history, reviews and audit',()=>{c
 test('compound targets require every condition',()=>{const s=M.initial(c,false),a=s.accounts.find(a=>a.role==='unit'&&a.unitId==='LS'),k=s.kpis.find(k=>k.unitId==='LS'&&k.metrics.length===2&&k.metrics.every(m=>m.op==='lt'));assert(k);M.addReport(s,a,k,[4,10],'',[],'2027-01-01');assert.equal(M.assess(s,k).complete,false);assert.equal(M.assess(s,k).percent,50);});
 test('clone year without reports',()=>{const s=M.initial(c,true),a=s.accounts[0];M.cloneYear(s,a,2027,2028);assert.equal(s.kpis.filter(k=>k.year===2028).length,77);assert(s.reports.every(r=>r.kpiId.startsWith('2027-')));assert.throws(()=>M.cloneYear(s,s.accounts[2],2027,2029));});
 
-test('review roles and year lock',()=>{const s=M.initial(c,false),k=s.kpis[0];for(const role of ['owner','dev','institute','unit']){const a=s.accounts.find(a=>a.role===role);assert.equal(M.canReview(a,k,s),['owner','dev'].includes(role));}s.years[k.year].locked=true;assert(!M.canReview(s.accounts.find(a=>a.role==='dev'),k,s));});
+test('review roles and year lock',()=>{const s=M.initial(c,false),k=s.kpis[0];for(const role of ['owner','dev','institute','unit']){const a=s.accounts.find(a=>a.role===role);assert.equal(M.canReview(a,k,s),['owner','dev','institute'].includes(role));}s.years[k.year].locked=true;assert(!M.canReview(s.accounts.find(a=>a.role==='dev'),k,s));});
 
 test('CSV UTF-8 BOM, quoted commas and quotes, newline and formula-injection guards',()=>{
  const csv=M.encodeCsv([['Mã KPI','Tên'],['CL-01','Việt Nam, "IFS"'],['CL-02','=1+1'],['CL-03','  @SUM(1)'],['CL-04','line\nnew']]);
@@ -53,4 +53,20 @@ test('v0.21 Vietnam midnight, revisions, gains vs net, open requests and quarter
  s.reviews[0].status='responded';assert.equal(months().rows.at(-1).done,1);
  s.reviews[0].status='resolved';delete s.reviews[0].resolvedAt;assert(months().incomplete);
  assert.equal(M.periodSeries(s,items,2028,1,now).rows.length,0);assert.equal(M.tally(s,[]).pct,null);
+});
+
+test('role boundaries for unit interaction, institute, Dev, and Owner',()=>{
+ const s=M.initial(c,false),k=s.kpis[0],other=s.kpis.find(x=>x.unitId!==k.unitId);
+ const unit=s.accounts.find(x=>x.unitId===k.unitId),dev=s.accounts[1],inst=s.accounts[2];
+ for(const item of [k,other]){
+  for(const actor of [s.accounts[0],inst]){assert(M.canReport(actor,item,s));assert(M.canReview(actor,item,s));}
+  assert(!M.canReport(dev,item,s));assert(M.canReview(dev,item,s));
+  assert(!M.canReview(unit,item,s));
+ }
+ assert(M.canComment(unit,k,s));assert(!M.canComment(unit,other,s));
+ assert.throws(()=>M.addReview(s,unit,k,'request','test'));
+ assert.throws(()=>M.addReview(s,unit,other,'comment','test'));
+ M.addReview(s,unit,k,'comment','test');assert.equal(s.reviews.length,1);
+ assert(!M.canComment({...inst,previewOnly:true},k,s));
+ s.years[2027].locked=true;assert(!M.canComment(unit,k,s));
 });

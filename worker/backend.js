@@ -1,6 +1,6 @@
 // Hosted authorization is provided by Sites dispatch. Never accept actor identity from request JSON.
 const MAX_FILE=20*1024*1024, MAX_FILES=10;
-class HttpError extends Error{constructor(status,message){super(message);this.status=status;}}
+class HttpError extends Error{constructor(status,message){super(message);this.status=status;this.revisionRace=false;}}
 const fail=(status,message)=>{throw new HttpError(status,message)};
 const assert=(condition,status,message)=>{if(!condition)fail(status,message)};
 const iso=()=>new Date().toISOString();
@@ -11,6 +11,7 @@ const clean=(x,n)=>typeof x==='string'?x.trim().slice(0,n):'';
 const email=v=>clean(v,254).toLowerCase();
 const validEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 const admin=a=>a.role==='owner'||a.role==='dev';
+const canManageCatalog=a=>admin(a)||a.role==='institute';
 const actorLabel=a=>a.role==='owner'?'Quản trị hệ thống':a.name;
 const protectedKpi=k=>k.year===2027&&k.source_row!==null;
 const safeHeaders={'X-Robots-Tag':'noindex, nofollow','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self' https://accounts.google.com"};
@@ -50,7 +51,7 @@ async function commit(env,rev,stmts){
  try{return await env.DB.batch([sql(env,'UPDATE app_meta SET rev=CASE WHEN rev=? THEN rev+1 ELSE NULL END WHERE id=1',rev),...stmts]);}
  catch(e){if(String(e?.message).match(/NOT NULL constraint failed: (?:qa_)?app_meta[.]rev/)){const err=new HttpError(409,'Dữ liệu vừa được cập nhật ở nơi khác. Tải lại và thử lại.');err.revisionRace=true;throw err;}if(/UNIQUE constraint failed/.test(String(e?.message)))fail(409,'Dữ liệu đã tồn tại hoặc bị cập nhật đồng thời.');throw e;}
 }
-async function init(env,who,catalog){
+async function init(env,who,catalog,initialPassword){
  assert(who.email===ownerEmail(env),403,'Không có quyền thực hiện thao tác này.');
  // An explicit POST by the verified Owner seeds only the canonical catalog; no sample progress.
  await sql(env,'INSERT OR IGNORE INTO app_meta(id,rev,initialized) VALUES(1,0,0)').run();
@@ -62,6 +63,11 @@ async function init(env,who,catalog){
  ...catalog.kpis.map(k=>sql(env,'INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) VALUES(?,?,?,?,?,?,?,?,?)',k.id,k.unitId,k.year,k.code,k.no,k.title,JSON.stringify(k.metrics),1,k.sourceRow)),
  sql(env,'INSERT INTO accounts(id,email,principal,role,unit_id,name,active,created_at) VALUES(?,?,?,?,?,?,1,?)',owner.id,who.email,who.principal,'owner',null,owner.name,iso()),
  sql(env,'UPDATE app_meta SET initialized=1 WHERE id=1'),auditStmt(env,owner,'Khởi tạo hệ thống','77 KPI năm 2027; kết quả trống')];
+ if(initialPassword){
+  assert(env.IFS_AUTH==='local'&&validEmail(who.email)&&validUsername(who.email)&&initialPassword.length>=8,400,'Kiểm tra cấu hình nội bộ.');
+  if(env.CLOUD)st.push(sql(env,'INSERT INTO access_codes VALUES(?,?)',owner.id,env.OWNER_HASH));
+  st.push(sql(env,'INSERT INTO local_credentials(account_id,username,password_mac,created_at,changed_at) VALUES(?,?,?,?,?)',owner.id,who.email,await passwordHash(env,who.email,initialPassword),iso(),iso()));
+ }
  await commit(env,meta.rev,st);
 }
 async function activate(env,who){
@@ -74,8 +80,8 @@ async function activate(env,who){
 function kpiMap(k){return{id:k.id,unitId:k.unit_id,year:k.year,code:k.code,no:k.no,title:k.title,metrics:dbparse(k.metrics),active:!!k.active,sourceRow:k.source_row};}
 async function state(env,a){
  const unit=a.role==='unit'?a.unit_id:null;
- const visible=admin(a)?'':' WHERE k.active=1';
- const evidenceWhere=previewOnly(a)?' WHERE k.unit_id=? AND 0':unit?" WHERE k.unit_id=? AND k.active=1 AND e.state='committed'":(admin(a)?" WHERE e.state='committed'":" WHERE k.active=1 AND e.state='committed'");
+ const visible=canManageCatalog(a)?'':' WHERE k.active=1';
+ const evidenceWhere=previewOnly(a)?' WHERE k.unit_id=? AND 0':unit?" WHERE k.unit_id=? AND k.active=1 AND e.state='committed'":(canManageCatalog(a)?" WHERE e.state='committed'":" WHERE k.active=1 AND e.state='committed'");
  const q=await env.DB.batch([
  sql(env,'SELECT data FROM units'),
  sql(env,'SELECT year,locked FROM years ORDER BY year'),
@@ -90,16 +96,17 @@ async function state(env,a){
  ]);
  const [units,years,kpis,reports,files,reviews,accounts,audit,meta,dc]=q.map(x=>x.results);
  const fileMap=new Map;for(const f of files){if(!fileMap.has(f.report_id))fileMap.set(f.report_id,[]);fileMap.get(f.report_id).push({id:f.id,name:f.name,size:f.size,type:f.mime});}
- return {asOf:iso(),actor:mapAccount(a),units:units.map(x=>dbparse(x.data)),years:Object.fromEntries(years.map(y=>[y.year,{locked:!!y.locked}])),kpis:kpis.map(kpiMap),reports:reports.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,metrics:dbparse(r.metrics),values:dbparse(r.vals),notes:r.notes,date:r.report_date,createdAt:r.created_at,files:fileMap.get(r.id)||[]})),reviews:reviews.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,type:r.type,message:r.message,status:r.status,resolvedAt:r.resolved_at,createdAt:r.created_at})),accounts:accounts.map(mapAccount),audit:audit.reverse().map(r=>({id:r.id,actor:r.actor_label,action:r.action,detail:r.detail,createdAt:r.created_at})),rev:meta[0].rev,drive:{connected:!!dc[0]?.google_email,configured:!!dc.length,...(a.role==='owner'?{expectedEmail:expectedDrive(env),callbackUrl:siteOrigin(env)+'/api/drive/callback',email:dc[0]?.google_email||null,connectedAt:dc[0]?.connected_at||null,rootId:dc[0]?.root_id||null}:{} )}};
+ return {asOf:iso(),actor:mapAccount(a),units:units.map(x=>dbparse(x.data)),years:Object.fromEntries(years.map(y=>[y.year,{locked:!!y.locked}])),kpis:kpis.map(kpiMap),reports:reports.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,metrics:dbparse(r.metrics),values:dbparse(r.vals),notes:r.notes,date:r.report_date,createdAt:r.created_at,files:fileMap.get(r.id)||[]})),reviews:reviews.map(r=>({id:r.id,kpiId:r.kpi_id,actor:r.actor_label,type:r.type,message:r.message,status:r.status,resolvedAt:r.resolved_at,createdAt:r.created_at})),accounts:accounts.map(mapAccount),audit:audit.reverse().map(r=>({id:r.id,actor:r.actor_label,action:r.action,detail:r.detail,createdAt:r.created_at})),rev:meta[0].rev,drive:{native:!!env.CLOUD,connected:!!env.CLOUD||!!dc[0]?.google_email,configured:!!dc.length,...(a.role==='owner'?{expectedEmail:expectedDrive(env),callbackUrl:siteOrigin(env)+'/api/drive/callback',email:dc[0]?.google_email||null,connectedAt:dc[0]?.connected_at||null,rootId:dc[0]?.root_id||null}:{} )}};
 }
 async function writableKpi(env,id,a,role){
  assert(validId(id),400,'Mã KPI không hợp lệ');
  const k=await first(env,'SELECT k.*, y.locked FROM kpis k JOIN years y ON y.year=k.year WHERE k.id=?',id);
  assert(k,404,'Không tìm thấy KPI');
  assert(!k.locked,409,'Năm KPI đã khóa.');
- if(role==='reporter')assert(k.active&&(a.role==='unit'?a.unit_id===k.unit_id:['owner','dev','institute'].includes(a.role)),403,'Không có quyền cập nhật KPI này.');
- if(role==='reviewer')assert(admin(a)&&k.active,403,'Không có quyền thực hiện thao tác này.');
- if(role==='admin')assert(admin(a),403,'Không có quyền thực hiện thao tác này.');
+ if(role==='reporter')assert(k.active&&(a.role==='unit'?a.unit_id===k.unit_id:['owner','institute'].includes(a.role)),403,'Không có quyền cập nhật KPI này.');
+ if(role==='commenter')assert(a.role==='unit'&&a.unit_id===k.unit_id&&k.active,403,'Chỉ được trao đổi trên KPI thuộc đơn vị mình.');
+ if(role==='reviewer')assert((admin(a)||a.role==='institute')&&k.active,403,'Không có quyền thực hiện thao tác này.');
+ if(role==='catalog')assert(canManageCatalog(a),403,'Không có quyền thực hiện thao tác này.');
  return k;
 }
 function metricsCheck(metrics){
@@ -116,12 +123,16 @@ function metricsCheck(metrics){
  });
 }
 function valuesCheck(metrics,vals){assert(Array.isArray(vals)&&vals.length===metrics.length,400,'Sai số lượng tiêu chí');for(let i=0;i<metrics.length;i++){const v=vals[i],m=metrics[i];assert(v===null||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e15,400,'Giá trị không hợp lệ');if(v===null)continue;assert(m.kind!=='percent'||v<=100,400,'Tỷ lệ không được vượt 100%');assert(m.kind!=='milestone'||[0,1].includes(v),400,'Mốc chỉ nhận 0/1');if(m.kind==='count')assert(Number.isInteger(v),400,'Số lượng phải là số nguyên');}}
-function dateCheck(date,year){assert(typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number(date.slice(0,4))===year,400,'Ngày báo cáo phải thuộc năm KPI.');const d=new Date(date+'T00:00:00Z');assert(!isNaN(d)&&d.toISOString().slice(0,10)===date,400,'Ngày không hợp lệ');}
+function dateCheck(date,year){assert(typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number(date.slice(0,4))===year,400,'Ngày báo cáo phải thuộc năm KPI.');const d=new Date(date+'T00:00:00Z');assert(Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===date,400,'Ngày không hợp lệ');}
 async function mutate(env,a,d){
  const meta=await getMeta(env);const rev=meta.rev;const action=d.action;
  // Read the account again after rev snapshot; commit guard rejects any concurrent role/year change.
  const live=await first(env,'SELECT * FROM accounts WHERE id=? AND active=1',a.id);assert(live&&live.principal===a.principal&&live.role===a.role,403,'Quyền tài khoản đã thay đổi.');
- let st=[],label='',detail='',credential=null;
+ let st=[],label='';
+ /** @type {string|Record<string,unknown>} */
+ let detail='';
+ /** @type {{username:string,password:string,code?:string}|null} */
+ let credential=null;
  if(action==='report'){
   const k=await writableKpi(env,d.kpiId,a,'reporter');assert(validUUID(d.id),400,'Mã lần nộp không hợp lệ');
   const existing=await first(env,'SELECT id,kpi_id,actor_id,vals,notes,report_date FROM reports WHERE id=?',d.id);if(existing){assert(existing.actor_id===a.id&&existing.kpi_id===k.id,409,'Mã lần nộp không hợp lệ');
@@ -135,24 +146,26 @@ async function mutate(env,a,d){
   const notes=clean(d.notes,12000);const ids=d.fileIds||[];assert(Array.isArray(ids)&&ids.length<=MAX_FILES&&new Set(ids).size===ids.length&&ids.every(validUUID),400,'Danh sách minh chứng không hợp lệ');
   const fs=await rows(env,"SELECT * FROM evidence WHERE report_id=? AND actor_id=? AND kpi_id=? AND state='uploaded'",d.id,a.id,k.id);
   assert(fs.length===ids.length&&ids.every(id=>fs.some(f=>f.id===id)),409,'Tệp chưa tải xong hoặc không thuộc lần nộp này.');
-  if(fs.length){const token=await accessToken(env,await config(env));for(const f of fs)await evidenceMeta(token,f);}
+  if(fs.length&&env.CLOUD){for(const f of fs)assert(f.drive_id==='db_'+f.id,409,'Tệp sai kho.');}else if(fs.length){const token=await accessToken(env,await config(env));for(const f of fs)await evidenceMeta(token,f);}
   assert(d.values.some(v=>v!==null)||notes||fs.length,400,'Nhập kết quả, ghi chú hoặc minh chứng.');
   st=[sql(env,'INSERT INTO reports(id,kpi_id,actor_id,actor_label,metrics,vals,notes,report_date,created_at) VALUES(?,?,?,?,?,?,?,?,?)',d.id,k.id,a.id,actorLabel(a),k.metrics,JSON.stringify(d.values),notes,d.date,iso()),
   sql(env,"UPDATE evidence SET state='committed' WHERE report_id=? AND actor_id=? AND kpi_id=? AND state='uploaded'",d.id,a.id,k.id),
   sql(env,"UPDATE reviews SET status='responded' WHERE kpi_id=? AND type='request' AND status='open'",k.id)];
-  label='Cập nhật KPI';detail={kpi:k.code,year:k.year,revision:d.id,files:ids.length};
+  label=env.IFS_AUTH==='local'&&!d.lastReportId?'Nộp KPI':'Cập nhật KPI';detail={kpi:k.code,year:k.year,revision:d.id,files:ids.length};
  }else if(action==='review'){
-  const k=await writableKpi(env,d.kpiId,a,'reviewer');assert(['comment','request'].includes(d.type),400,'Loại nhận xét không hợp lệ');const msg=clean(d.message,12000);assert(msg,400,'Nhập nội dung nhận xét');
+  const k=await writableKpi(env,d.kpiId,a,a.role==='unit'&&d.type==='comment'?'commenter':'reviewer');assert(['comment','request'].includes(d.type),400,'Loại nhận xét không hợp lệ');const msg=clean(d.message,12000);assert(msg,400,'Nhập nội dung nhận xét');
   assert(validUUID(d.id),400,'Mã thao tác không hợp lệ');const prior=await first(env,'SELECT * FROM reviews WHERE id=?',d.id);if(prior){assert(prior.actor_id===a.id&&prior.kpi_id===k.id,409,'Nhận xét đã tồn tại');return {duplicate:true};}
-  st=[sql(env,'INSERT INTO reviews(id,kpi_id,actor_id,actor_label,type,message,status,created_at) VALUES(?,?,?,?,?,?,?,?)',d.id,k.id,a.id,actorLabel(a),d.type,msg,d.type==='request'?'open':'posted',iso())];label=d.type==='request'?'Yêu cầu bổ sung':'Nhận xét';detail=k.code+' • '+k.year;
+  st=[sql(env,'INSERT INTO reviews(id,kpi_id,actor_id,actor_label,type,message,status,created_at) VALUES(?,?,?,?,?,?,?,?)',d.id,k.id,a.id,actorLabel(a),d.type,msg,d.type==='request'?'open':'posted',iso())];label=d.type==='request'?'Yêu cầu bổ sung':'Nhận xét';detail={kpi:k.code,year:k.year,reviewId:d.id,type:d.type};
  }else if(action==='resolve'){
   const k=await writableKpi(env,d.kpiId,a,'reviewer');const r=await first(env,'SELECT * FROM reviews WHERE id=? AND kpi_id=?',d.id,k.id);assert(r?.type==='request',404,'Không tìm thấy yêu cầu');if(r.status==='resolved')return{duplicate:true};st=[sql(env,"UPDATE reviews SET status='resolved',resolved_at=?,resolved_by=? WHERE id=?",iso(),a.id,r.id)];label='Đóng yêu cầu';detail={kpi:k.code,reviewId:r.id};
  }else{
-  assert(admin(a),403,'Không có quyền thực hiện thao tác này.');
+  const catalogAction=['save-kpi','archive-kpi','import-targets'].includes(action);
+  assert(catalogAction?canManageCatalog(a):admin(a),403,'Không có quyền thực hiện thao tác này.');
   if(action==='create-account'){
    const name=clean(d.name,150),role=d.role;assert(name,400,'Nhập tên hiển thị.');assert(['unit','institute','dev'].includes(role)&&(role!=='dev'||a.role==='owner'),403,'Không được cấp vai trò này.');
-   const uid=role==='unit'?d.unitId:null;assert(role!=='unit'||!!await first(env,'SELECT id FROM units WHERE id=?',uid),400,'Đơn vị không hợp lệ.');
+   const uid=role==='unit'?d.unitId:null;assert(role!=='unit'||validId(uid)&&!!await first(env,'SELECT id FROM units WHERE id=?',uid),400,'Đơn vị không hợp lệ.');
    const id=uuid();
+   if(env.IFS_AUTH==='local')assert(validEmail(normalizeUsername(d.username))&&validUsername(normalizeUsername(d.username)),400,'Tên tài khoản cần có dạng phong.khoa@ifs.vn.');
    if(d.username!==undefined){
     const username=normalizeUsername(d.username);assert(username!==ownerEmail(env),409,'Tên đăng nhập không khả dụng.');assert(validUsername(username),400,'Tên đăng nhập gồm 3–100 ký tự a-z, 0-9, dấu @, chấm, gạch dưới hoặc gạch ngang.');
     const {password,mac}=await issue(env,username,d,role);await availableUnit(env,role,uid,username);
@@ -164,7 +177,7 @@ async function mutate(env,a,d){
    }
   }else if(action==='archive-account'||action==='toggle-account'||action==='reset-password'){
    const target=await first(env,'SELECT a.*,lc.username FROM accounts a LEFT JOIN local_credentials lc ON lc.account_id=a.id WHERE a.id=?',d.id);assert(target&&target.principal!=='archived:'+target.id&&target.role!=='owner'&&target.id!==a.id&&(target.role!=='dev'||a.role==='owner'),403,'Không được thay đổi tài khoản này.');
-   if(action==='toggle-account'&&!target.active)await availableUnit(env,target.role,target.unit_id,target.username);
+   if(action==='toggle-account'&&!target.active)await availableUnit(env,target.role,target.unit_id,target.username,target.id);
    if(action==='archive-account'){
     st=[sql(env,'UPDATE accounts SET active=0,principal=? WHERE id=?','archived:'+target.id,target.id),sql(env,'DELETE FROM local_sessions WHERE account_id=?',target.id),sql(env,"UPDATE local_credentials SET password_mac='retired',changed_at=? WHERE account_id=?",iso(),target.id)];
     label='Xóa tài khoản (giữ lịch sử)';
@@ -177,8 +190,8 @@ async function mutate(env,a,d){
    detail=target.username?{username:target.username}:{email:target.email};
   }else if(action==='save-kpi'){
    const title=clean(d.title,4000),metrics=metricsCheck(d.metrics);assert(title,400,'Nhập tên chỉ tiêu.');
-   if(d.id){const k=await writableKpi(env,d.id,a,'admin');assert(!protectedKpi(k),409,'KPI nguồn 2027 được bảo vệ. Dùng quy trình thay đổi danh mục đã được Viện phê duyệt.');const old=dbparse(k.metrics),r=await first(env,'SELECT id FROM reports WHERE kpi_id=? LIMIT 1',k.id);if(r)assert(metrics.length===old.length&&metrics.every((m,i)=>m.kind===old[i].kind&&m.unit===old[i].unit&&m.label===old[i].label),409,'KPI đã có báo cáo: không đổi cấu trúc hoặc ý nghĩa tiêu chí.');
-    st=[sql(env,'UPDATE kpis SET title=?,metrics=? WHERE id=?',title,JSON.stringify(metrics),k.id)];label='Sửa KPI';detail={id:k.id,before:{title:k.title,metrics:old},after:{title,metrics}};
+   if(d.id){const k=await writableKpi(env,d.id,a,'catalog');assert(!protectedKpi(k)||['qa','rebuild','recovery'].includes(env.IFS_MODE),409,'KPI nguồn 2027 được bảo vệ. Dùng quy trình thay đổi danh mục đã được Viện phê duyệt.');const old=dbparse(k.metrics),r=await first(env,'SELECT id FROM reports WHERE kpi_id=? LIMIT 1',k.id);if(r)assert(metrics.length===old.length&&metrics.every((m,i)=>m.kind===old[i].kind&&m.unit===old[i].unit&&m.label===old[i].label),409,'KPI đã có báo cáo: không đổi cấu trúc hoặc ý nghĩa tiêu chí.');
+    st=[sql(env,'UPDATE kpis SET title=?,metrics=? WHERE id=?',title,JSON.stringify(metrics),k.id)];label='Sửa KPI';detail={id:k.id,before:{title:k.title,metrics:old},after:{title,metrics},sourceChange:protectedKpi(k)};
    }else{const y=await first(env,'SELECT * FROM years WHERE year=?',d.year);assert(y&&!y.locked,409,'Năm không tồn tại hoặc đã khóa');assert(await first(env,'SELECT id FROM units WHERE id=?',d.unitId),400,'Đơn vị không hợp lệ');const n=await first(env,'SELECT coalesce(max(no),0)+1 AS n FROM kpis WHERE year=? AND unit_id=?',d.year,d.unitId);const code=d.unitId+'-'+String(n.n).padStart(2,'0'),id=d.year+'-'+code;
     st=[sql(env,'INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) VALUES(?,?,?,?,?,?,?,1,NULL)',id,d.unitId,d.year,code,n.n,title,JSON.stringify(metrics))];label='Tạo KPI';detail={id,title};
    }
@@ -199,13 +212,17 @@ async function mutate(env,a,d){
    for(let i=0;i<changes.length;i+=25){const c=changes.slice(i,i+25);st.push(sql(env,'UPDATE kpis SET metrics=CASE id '+c.map(()=> 'WHEN ? THEN ?').join(' ')+' ELSE metrics END WHERE year=? AND id IN ('+c.map(()=>'?').join(',')+')',...c.flatMap(x=>[x.id,JSON.stringify(x.after)]),yr,...c.map(x=>x.id)));}
    label='Nhập mục tiêu năm mới';detail={year:yr,reason,changes};
   }else if(action==='archive-kpi'){
-   const k=await writableKpi(env,d.id,a,'admin');assert(!protectedKpi(k),409,'Không thể lưu trữ KPI nguồn 2027.');st=[sql(env,'UPDATE kpis SET active=? WHERE id=?',k.active?0:1,k.id)];label=k.active?'Lưu trữ KPI':'Khôi phục KPI';detail={id:k.id,title:k.title};
+   const k=await writableKpi(env,d.id,a,'catalog');assert(!protectedKpi(k)||['qa','rebuild','recovery'].includes(env.IFS_MODE),409,'Không thể lưu trữ KPI nguồn 2027.');st=[sql(env,'UPDATE kpis SET active=? WHERE id=?',k.active?0:1,k.id)];label=k.active?'Lưu trữ KPI':'Khôi phục KPI';detail={id:k.id,title:k.title,sourceChange:protectedKpi(k),before:{active:k.active},after:{active:k.active?0:1}};
   }else if(action==='lock-year'){
    const y=await first(env,'SELECT * FROM years WHERE year=?',d.year);assert(y,404,'Không có năm KPI');st=[sql(env,'UPDATE years SET locked=? WHERE year=?',y.locked?0:1,y.year)];label=y.locked?'Mở khóa năm':'Khóa năm';detail=String(y.year);
   }else if(action==='clone-year'){
    const from=Number(d.from),to=Number(d.to);assert(Number.isInteger(to)&&to>=2020&&to<=2100&&from!==to,400,'Năm mới không hợp lệ');assert(await first(env,'SELECT year FROM years WHERE year=?',from),404,'Không có năm nguồn');assert(!await first(env,'SELECT year FROM years WHERE year=?',to),409,'Năm đã tồn tại');
    st=[sql(env,'INSERT INTO years(year,locked) VALUES(?,0)',to),sql(env,"INSERT INTO kpis(id,unit_id,year,code,no,title,metrics,active,source_row) SELECT ?||'-'||code,unit_id,?,code,no,title,metrics,1,NULL FROM kpis WHERE year=? AND active=1",String(to),to,from)];label='Sao chép năm KPI';detail=from+' → '+to;
   }else fail(400,'Thao tác không được hỗ trợ');
+ }
+ if(env.CLOUD&&credential){
+  credential.code=random().slice(0,20);
+  st.push(sql(env,'INSERT OR REPLACE INTO access_codes SELECT account_id,? FROM local_credentials WHERE username=?',await sha(credential.code),credential.username));
  }
  await commit(env,rev,[...st,auditStmt(env,a,label,detail)]);return{ok:true,...(credential?{credential}:{})};
 }
@@ -226,7 +243,12 @@ async function passwordMac(env,username,password){
  return b64(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('ifs-local-v1\n'+username+'\n'+password))));
 }
 // New passwords use salted, peppered PBKDF2. Existing credentials remain valid until reset.
-async function availableUnit(env,role,unitId,username){
+async function availableUnit(env,role,unitId,username,exceptId=''){
+ if(role==='institute'){
+  const existing=await first(env,"SELECT id FROM accounts WHERE role='institute' AND id<>? AND (principal IS NULL OR principal<>('archived:'||id)) LIMIT 1",exceptId);
+  assert(!existing,409,'Đã có tài khoản Viện. Hãy mở khóa hoặc đặt lại mật khẩu cho tài khoản hiện có.');
+  return;
+ }
  if(role!=='unit'||previewOnly({role,username}))return;
  const active=await first(env,`SELECT a.id FROM accounts a LEFT JOIN local_credentials c ON c.account_id=a.id
  WHERE a.active=1 AND a.role='unit' AND a.unit_id=? AND coalesce(c.username,'') NOT LIKE 'qa.edge@%' LIMIT 1`,unitId);
@@ -234,7 +256,8 @@ async function availableUnit(env,role,unitId,username){
 }
 async function issue(env,username,d,role){
  assert(!d.password,400,'Hệ thống cấp mật khẩu ban đầu.');
- const password=role==='dev'?random().slice(0,18):'12345678';
+ const password=env.IFS_AUTH==='local'?env.DEFAULT_ACCOUNT_PASSWORD:random().slice(0,18);
+ assert(typeof password==='string'&&password.length>=8&&password.length<=128,503,'Chưa cấu hình mật khẩu mặc định.');
  return {password,mac:await passwordHash(env,username,password)};
 }
 function personal(value){
@@ -259,6 +282,34 @@ async function throttle(env,key,bucket,limit){
  const hit=await first(env,'INSERT INTO login_throttle(key,bucket,attempts) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN bucket=excluded.bucket THEN attempts+1 ELSE 1 END,bucket=excluded.bucket RETURNING attempts',key,bucket);
  assert(hit.attempts<=limit,429,'Quá nhiều lần đăng nhập. Vui lòng thử lại sau 15 phút.');
 }
+const savedCookie=(id,token,age)=>sessionCookie(token,age).replace('ifs_session','ifs_saved_'+id);
+function savedTokens(req){
+ return [...(req.headers.get('Cookie')||'').matchAll(/(?:^|;\s*)ifs_saved_([a-f0-9-]{36})=([-a-zA-Z0-9_]{43})(?=;|$)/g)].slice(0,16).map(([,id,token])=>({id,token}));
+}
+async function savedSessions(req,env,path){
+ const list=savedTokens(req),now=Math.floor(Date.now()/1000);
+ if(path==='/api/forget'){
+  const res=json({ok:true});
+  for(const {id,token} of list){
+   await sql(env,'DELETE FROM local_sessions WHERE token_hash=? AND account_id=?',await sha(token),id).run();
+   res.headers.append('Set-Cookie',savedCookie(id,'',0));
+   if(token===cookieToken(req))res.headers.append('Set-Cookie',sessionCookie('',0));
+  }
+  return res;
+ }
+ const wanted=path==='/api/switch'?(await input(req)).id:null,accounts=[];
+ for(const {id,token} of list){
+  const a=await first(env,'SELECT a.*,lc.username,ls.expires_at FROM local_sessions ls JOIN accounts a ON a.id=ls.account_id JOIN local_credentials lc ON lc.account_id=a.id WHERE ls.token_hash=? AND a.id=? AND ls.expires_at>? AND a.active=1',await sha(token),id,now);
+  if(!a||!credentialAllowed(env,a))continue;
+  if(wanted===id){
+   await auditStmt(env,a,'Chuyển tài khoản',{method:'local'}).run();
+   const res=json({ok:true});res.headers.set('Set-Cookie',sessionCookie(token,a.expires_at-now));return res;
+  }
+  accounts.push({id,username:a.username});
+ }
+ assert(path==='/api/saved',401,'Phiên đã hết hạn. Vui lòng đăng nhập lại.');
+ return json({accounts});
+}
 async function login(req,env){
  const d=await input(req),username=normalizeUsername(d.username),password=typeof d.password==='string'?d.password:'';
  assert(validUsername(username)&&password.length<=128,401,'Tên đăng nhập hoặc mật khẩu không đúng.');
@@ -269,7 +320,8 @@ async function login(req,env){
  await sql(env,'DELETE FROM login_throttle WHERE bucket<?',bucket-1).run();
  const ac=await first(env,"SELECT a.*,lc.username,lc.password_mac FROM accounts a JOIN local_credentials lc ON lc.account_id=a.id WHERE lc.username=?",username);
  const mac=await passwordHash(env,username,password,ac?.password_mac??'legacy');
- if(!ac||!credentialAllowed(env,ac)||!sameMac(ac.password_mac,mac)||!ac.active){
+ const codeOK=!env.CLOUD||sameMac((await first(env,'SELECT digest FROM access_codes WHERE account_id=?',ac?.id||''))?.digest,await sha(String(d.code||'').trim()));
+ if(!codeOK||!ac||!credentialAllowed(env,ac)||!sameMac(ac.password_mac,mac)||!ac.active){
   await auditStmt(env,ac||{id:'anonymous',name:'Chưa xác thực'},'Đăng nhập thất bại',{method:'local'}).run();
   fail(401,'Tên đăng nhập hoặc mật khẩu không đúng.');
  }
@@ -281,9 +333,22 @@ async function login(req,env){
   sql(env,'UPDATE login_throttle SET attempts=attempts-1 WHERE key IN (?,?) AND bucket=? AND attempts>0',ipKey,userKey,bucket),
   sql(env,'DELETE FROM local_sessions WHERE expires_at<=?',now)
  ]);
- const previous=cookieToken(req);if(previous)await sql(env,'DELETE FROM local_sessions WHERE token_hash=?',await sha(previous)).run();
+ const previous=cookieToken(req),saved=env.IFS_AUTH==='local'?savedTokens(req):[];
+ const old=saved.find(x=>x.id===ac.id);
+ if(old)await sql(env,'DELETE FROM local_sessions WHERE token_hash=? AND account_id=?',await sha(old.token),ac.id).run();
+ if(previous&&!saved.some(x=>x.token===previous))await sql(env,'DELETE FROM local_sessions WHERE token_hash=?',await sha(previous)).run();
  await auditStmt(env,ac,'Đăng nhập thành công',{method:'local'}).run();
- const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie(token,age));return r;
+ const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie(token,age));
+ if(env.IFS_AUTH==='local'){
+  if(age===PERSONAL_AGE){
+   if(!old&&saved.length>=12){
+    const first=saved[0];r.headers.append('Set-Cookie',savedCookie(first.id,'',0));
+    await sql(env,'DELETE FROM local_sessions WHERE token_hash=? AND account_id=?',await sha(first.token),first.id).run();
+   }
+   r.headers.append('Set-Cookie',savedCookie(ac.id,token,age));
+  }else if(old)r.headers.append('Set-Cookie',savedCookie(ac.id,'',0));
+ }
+ return r;
 }
 function credentialAllowed(env,a){
  if(a.role!=='owner')return a.auth_kind==='local'&&a.username!==ownerEmail(env);
@@ -297,7 +362,7 @@ async function localActor(req,env){
 async function logout(req,env){
  const a=await localActor(req,env),token=cookieToken(req);if(token)await sql(env,'DELETE FROM local_sessions WHERE token_hash=?',await sha(token)).run();
  if(a)await auditStmt(env,a,'Đăng xuất',{method:'local'}).run();
- const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie('',0));return r;
+ const r=json({ok:true});r.headers.set('Set-Cookie',sessionCookie('',0));if(a&&env.IFS_AUTH==='local')r.headers.append('Set-Cookie',savedCookie(a.id,'',0));return r;
 }
 async function encryptionKey(env){assert(typeof env.DRIVE_TOKEN_KEY==='string',503,'Khóa bảo mật Drive chưa được thiết lập.');let raw;try{raw=unb64(env.DRIVE_TOKEN_KEY)}catch{fail(503,'Khóa bảo mật Drive không hợp lệ.');}assert(raw.length===32,503,'Khóa bảo mật Drive không hợp lệ.');return crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);}
 async function encrypt(env,text){const iv=crypto.getRandomValues(new Uint8Array(12));return b64(iv)+'.'+b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await encryptionKey(env),enc.encode(text))));}
@@ -371,16 +436,31 @@ async function driveHealth(env,a){
  return{email:expectedDrive(env),rootId:c.root_id,storageQuota:about.storageQuota||{},checkedAt:iso()};
 }
 const safeFileName=n=>clean(n,180).replace(/[\x00-\x1f\x7f/\\]/g,'_')||'minh-chung';
+async function nativeBytes(env,e){
+ const parts=await rows(env,'SELECT body FROM file_parts WHERE id=? ORDER BY part',e.id);
+ const out=new Uint8Array(e.size);let pos=0;
+ for(const part of parts){const chunk=new Uint8Array(part.body);out.set(chunk,pos);pos+=chunk.length;}
+ assert(pos===e.size&&await sha(out)===e.sha256,409,'Không thể xác minh tệp.');
+ return out;
+}
 async function upload(req,env,a){
  const len=Number(req.headers.get('Content-Length')||0);assert(len<=MAX_FILE+250000,413,'Tệp vượt quá giới hạn 20 MB.');
  const form=await req.formData(),id=form.get('id'),reportId=form.get('reportId'),kpiId=form.get('kpiId'),file=form.get('file');
  assert(validUUID(id)&&validUUID(reportId)&&validId(kpiId)&&file instanceof File&&file.size>0&&file.size<=MAX_FILE,400,'Tệp hoặc mã lần nộp không hợp lệ (tối đa 20 MB).');
- const k=await writableKpi(env,kpiId,a,'reporter'),c=await config(env),token=await accessToken(env,c);
+ const k=await writableKpi(env,kpiId,a,'reporter'),c=await config(env),token=env.CLOUD?null:await accessToken(env,c);
  assert(!await first(env,'SELECT id FROM reports WHERE id=?',reportId),409,'Lần nộp đã hoàn thành; không được thêm tệp trực tiếp.');
  const name=safeFileName(file.name),mime=/^[a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+$/.test(file.type)?file.type:'application/octet-stream';
  const hash=await sha(await file.arrayBuffer());let e=await first(env,'SELECT * FROM evidence WHERE id=?',id);
  if(!e){
   const n=await first(env,'SELECT count(*) AS n FROM evidence WHERE report_id=? AND actor_id=? AND kpi_id=?',reportId,a.id,k.id);assert(n.n<MAX_FILES,413,'Tối đa 10 tệp mỗi lần nộp.');
+  if(env.CLOUD){
+   const data=await file.arrayBuffer(),st=[sql(env,"INSERT INTO evidence(id,report_id,kpi_id,actor_id,name,size,mime,sha256,drive_id,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,'uploaded',?)",id,reportId,k.id,a.id,name,file.size,mime,hash,'db_'+id,iso())];
+   const chunk=768*1024;
+   for(let i=0;i<data.byteLength;i+=chunk)st.push(sql(env,'INSERT INTO file_parts VALUES(?,?,?)',id,i/chunk,data.slice(i,i+chunk)));
+   st.push(auditStmt(env,a,'Tải lên minh chứng',{kpi:k.code,reportId,id,size:file.size}));
+   await env.DB.batch(st);
+   return {id,name,size:file.size,type:mime};
+  }
   const driveId=await generateDriveId(token);
   await sql(env,"INSERT OR IGNORE INTO evidence(id,report_id,kpi_id,actor_id,name,size,mime,sha256,drive_id,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,'pending',?)",id,reportId,k.id,a.id,name,file.size,mime,hash,driveId,iso()).run();
   e=await first(env,'SELECT * FROM evidence WHERE id=?',id);
@@ -413,9 +493,8 @@ async function upload(req,env,a){
 async function downloadEvidence(env,a,id){
  assert(validUUID(id),400,'Mã tệp không hợp lệ.');
  const e=await first(env,"SELECT e.*,k.unit_id,k.active AS kpi_active FROM evidence e JOIN kpis k ON k.id=e.kpi_id JOIN reports r ON r.id=e.report_id WHERE e.id=? AND e.state='committed'",id);
- assert(e&&(admin(a)||e.kpi_active)&&(a.role!=='unit'||a.unit_id===e.unit_id),404,'Không tìm thấy tệp hoặc không có quyền.');
- const c=await config(env),token=await accessToken(env,c);
- const bytes=await verifiedEvidence(env,token,e);
+ assert(e&&(canManageCatalog(a)||e.kpi_active)&&(a.role!=='unit'||a.unit_id===e.unit_id),404,'Không tìm thấy tệp hoặc không có quyền.');
+ const bytes=env.CLOUD?await nativeBytes(env,e):await verifiedEvidence(env,await accessToken(env,await config(env)),e);
  await auditStmt(env,a,'Tải minh chứng',{evidenceId:e.id,kpiId:e.kpi_id,verified:true}).run();
  return new Response(bytes,{headers:{...safeHeaders,'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(e.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'Content-Length':String(e.size)}});
 }
@@ -472,6 +551,28 @@ function* restoreChunks(t){
 function snapSummary(s){
  const t=s.tables,restoreStatements=1+Array.from(restoreChunks(t),()=>1).length;return {restoreStatements,restoreReady:restoreStatements<=45,createdAt:s.createdAt,revision:s.revision,kpis:t.kpis.length,official2027:t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length,active2027:t.kpis.filter(k=>k.year===2027&&k.active===1).length,accounts:t.accounts.length,reports:t.reports.length,evidence:t.evidence.filter(e=>e.state==='committed').length,reviews:t.reviews.length,audit:t.audit.length,years:t.years.length};
 }
+// Compare the original catalog with the baseline reconstructed from the
+// append-only change log. Keep the current rows intact for restoration.
+function sourceBaseline(t){
+ const byId=new Map(t.kpis.filter(k=>k.year===2027&&k.source_row!==null).map(k=>[k.id,{...k}]));
+ for(let i=t.audit.length-1;i>=0;i--){
+  const a=t.audit[i];
+  if(!['Sửa KPI','Lưu trữ KPI','Khôi phục KPI'].includes(a.action))continue;
+  const d=dbparse(a.detail);
+  if(!d.sourceChange)continue;
+  const k=byId.get(d.id);
+  assert(k&&t.accounts.some(x=>x.id===a.actor_id&&canManageCatalog(x)),409,'Sai lịch sử sửa KPI nguồn.');
+  if(a.action==='Sửa KPI'){
+   assert(k.title===d.after.title&&k.metrics===JSON.stringify(d.after.metrics),409,'KPI không khớp lịch sử sửa.');
+   metricsCheck(d.after.metrics);
+   k.title=d.before.title;k.metrics=JSON.stringify(d.before.metrics);
+  }else{
+   assert(k.active===d.after.active&&d.before.active===1-k.active,409,'Sai lịch sử lưu trữ.');
+   k.active=d.before.active;
+  }
+ }
+ return byId;
+}
 async function checkSnapshot(s,catalog,env,who){
  assert(s?.format===1&&typeof s.createdAt==='string'&&Number.isSafeInteger(s.revision)&&s.revision>0&&s.tables&&Object.keys(s.tables).length===Object.keys(BACKUP_TABLES).length,400,'Bản sao không đúng định dạng.');
  for(const [table,columns] of Object.entries(BACKUP_TABLES)){
@@ -482,16 +583,19 @@ async function checkSnapshot(s,catalog,env,who){
   }
  }
  const t=s.tables,owner=t.accounts.filter(a=>a.role==='owner');
+ assert(t.accounts.filter(a=>a.role==='institute'&&a.principal!=='archived:'+a.id).length<=1,409,'Bản sao có nhiều tài khoản Viện.');
+ assert(t.accounts.every(a=>a.role==='unit'?a.unit_id!==null:a.unit_id===null),409,'Phạm vi tài khoản không hợp lệ.');
  assert(owner.length===1&&owner[0].email===ownerEmail(env)&&owner[0].principal===who.principal&&owner[0].active===1&&owner[0].auth_kind==='site',403,'Bản sao không thuộc quản trị viên của hệ thống này.');
  const ids=(table,key='id')=>new Set(t[table].map(r=>r[key]));
  const units=ids('units'),years=ids('years','year'),accounts=ids('accounts'),kpis=ids('kpis'),reports=ids('reports');
  const km=new Map(t.kpis.map(r=>[r.id,r])),rm=new Map(t.reports.map(r=>[r.id,r])),am=new Map(t.accounts.map(r=>[r.id,r]));
+ const original=sourceBaseline(t);
  if(catalog.digest){
-  const canonical=t.kpis.filter(k=>k.year===2027&&k.source_row!==null)
+  const canonical=[...original.values()]
    .map(k=>[k.id,k.year,k.unit_id,k.code,k.no,k.source_row,k.active,k.title,dbparse(k.metrics)])
    .sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
   assert(canonical.length===catalog.count&&await sha(JSON.stringify(canonical))===catalog.digest,409,'Danh mục gốc không khớp.');
- }else assert(t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length===catalog.kpis.length&&catalog.kpis.every(c=>{const k=km.get(c.id);return k&&k.year===c.year&&k.unit_id===c.unitId&&k.code===c.code&&k.no===c.no&&k.source_row===c.sourceRow&&k.active===1&&k.title===c.title&&JSON.stringify(dbparse(k.metrics))===JSON.stringify(c.metrics);}),409,'Bản sao không khớp toàn bộ KPI nguồn chính thức. Không khôi phục.');
+ }else assert(t.kpis.filter(k=>k.year===2027&&k.source_row!==null).length===catalog.kpis.length&&catalog.kpis.every(c=>{const k=original.get(c.id);return k&&k.year===c.year&&k.unit_id===c.unitId&&k.code===c.code&&k.no===c.no&&k.source_row===c.sourceRow&&k.active===1&&k.title===c.title&&JSON.stringify(dbparse(k.metrics))===JSON.stringify(c.metrics);}),409,'Bản sao không khớp toàn bộ KPI nguồn chính thức. Không khôi phục.');
  assert(t.kpis.every(k=>units.has(k.unit_id)&&years.has(k.year))&&t.accounts.every(a=>a.unit_id===null||units.has(a.unit_id))&&t.local_credentials.every(c=>typeof c.username==='string'&&(am.get(c.account_id)?.auth_kind==='local'||(c.account_id===owner[0].id&&c.username===owner[0].email)))&&t.reports.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id))&&t.reviews.every(r=>kpis.has(r.kpi_id)&&accounts.has(r.actor_id)&&(r.resolved_by===null||accounts.has(r.resolved_by)))&&t.evidence.every(e=>kpis.has(e.kpi_id)&&accounts.has(e.actor_id)&&(e.state!=='committed'||(reports.has(e.report_id)&&rm.get(e.report_id)?.kpi_id===e.kpi_id&&rm.get(e.report_id)?.actor_id===e.actor_id))),400,'Bản sao có liên kết dữ liệu không hợp lệ.');
  return snapSummary(s);
 }
@@ -680,6 +784,7 @@ async function api(req,env,catalog){
  const u=new URL(req.url),path=u.pathname;
  assert(env.DB,503,'Cơ sở dữ liệu chưa sẵn sàng.');
  if(req.method==='POST')postGuard(req);
+ if(env.IFS_AUTH==='local'&&((path==='/api/saved'&&req.method==='GET')||(['/api/switch','/api/forget'].includes(path)&&req.method==='POST')))return savedSessions(req,env,path);
  if(path==='/api/login'&&req.method==='POST')return login(req,env);
  if(path==='/api/logout'&&req.method==='POST')return logout(req,env);
  if(path==='/api/drive/callback'&&req.method==='GET')return oauthCallback(req,env,identity(req));
@@ -741,12 +846,15 @@ async function api(req,env,catalog){
   verb=reads.includes(mutation.operation)?'GET':'POST';
   params=new URLSearchParams(mutation.query||'');
  }
+ if(env.CLOUD)assert(!/^\/api\/(qa|backup|drive)/.test(op),403,'Đã sử dụng kho dữ liệu riêng.');
  const payload=()=>shared?(mutation.data||{}):input(req);
  if(op==='/api/audit'&&verb==='GET'){
   assert(a.role==='owner',403,'Không có quyền thực hiện thao tác này.');
   const before=Number(params.get('before')||Number.MAX_SAFE_INTEGER);
   assert(Number.isSafeInteger(before)&&before>0,400,'Trang không hợp lệ.');
-  const clauses=['t.rowid<?'],args=[before];
+  const clauses=['t.rowid<?'];
+  /** @type {(string|number)[]} */
+  const args=[before];
   const actorId=params.get('actorId'),action=params.get('action')?.trim();
   if(actorId){clauses.push('t.actor_id=?');args.push(actorId);}
   if(action){clauses.push('instr(t.action,?)>0');args.push(action);}
@@ -809,6 +917,7 @@ export function createWorker(assets,catalog){return {async fetch(req,env){
  const u=new URL(req.url);try{
  if(u.pathname.startsWith('/api/')){
   const response=await api(req,env,catalog);
+  if(u.pathname==='/api/session'&&env.IFS_AUTH==='local')response.headers.set('X-IFS-Auth','local');
   if(u.pathname==='/api/session')response.headers.set('X-IFS-Session-Days','30');
   return response;
  }
@@ -819,3 +928,20 @@ export function createWorker(assets,catalog){return {async fetch(req,env){
  }catch(e){const status=e instanceof HttpError?e.status:500;const message=e instanceof HttpError?e.message:'Lỗi máy chủ. Vui lòng thử lại hoặc báo quản trị kỹ thuật.';if(status===500)console.error('IFS KPI backend failure',e?.name||'Error');if(u.pathname==='/api/drive/callback')return new Response(message+' Quay lại trang chính để tiếp tục.',{status,headers:{...safeHeaders,'Content-Type':'text/plain; charset=utf-8'}});return json({error:message},status);}
  }};}
 export { identity,validEmail,metricsCheck,valuesCheck,dateCheck,postGuard,MAX_FILE,MAX_FILES };
+
+// Used only by the offline inventory tool. This does not authorize a restore.
+export async function inventoryBackup(text,env){
+ assert(typeof text==='string'&&text.length<=BACKUP_FILE_MAX,413,'Invalid size');
+ const wrapper=JSON.parse(text);
+ assert(wrapper.format===BACKUP_FORMAT&&/^[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+$/.test(wrapper.encrypted),400,'Invalid backup');
+ const snapshot=JSON.parse(await decrypt(env,wrapper.encrypted));
+ const t=snapshot.tables,owner=t.accounts.find(a=>a.role==='owner');
+ assert(validEmail(ownerEmail(env))&&owner?.principal,400,'Missing owner');
+ const rows=[...sourceBaseline(t).values()]
+  .map(k=>[k.id,k.year,k.unit_id,k.code,k.no,k.source_row,k.active,k.title,dbparse(k.metrics)])
+  .sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+ const digest=await sha(JSON.stringify(rows));
+ const summary=await checkSnapshot(snapshot,{digest,count:77},env,owner);
+ assert(new Set(rows.map(r=>r[2])).size===6,400,'Unexpected units');
+ return {summary,units:t.units.length,catalogFingerprint:digest,ownerPrincipalMatches:env.OWNER_PRINCIPAL?owner.principal===env.OWNER_PRINCIPAL:null};
+}
